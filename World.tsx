@@ -60,12 +60,12 @@ import {
   groves,
   gardens,
   pets,
-  growth,
   position,
   seascape,
   type Appearance,
   type Village,
 } from "./seascape";
+import { islandFrame } from "./islandFrame";
 import { request } from "./project";
 import "./world.css";
 
@@ -470,10 +470,12 @@ const sections = [
 export function World({
   activity: a,
   appearance,
+  onSave,
   stats,
 }: {
   activity: ActivityFound;
   appearance?: Appearance | null;
+  onSave: (appearance: Appearance) => void;
   stats?: ShippingStats;
 }) {
   const original: Appearance = {
@@ -481,13 +483,13 @@ export function World({
     roof: (a.user.id % 5) as Appearance["roof"],
     flag: 0,
   };
-  const [saved, setSaved] = useState<Appearance>();
   const [section, setSection] = useState(0);
   const [draft, edit] = useState<Appearance>();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const style = saved ?? appearance ?? undefined;
+  const style = appearance ?? undefined;
   async function save() {
+    if (!draft) return;
     setSaving(true);
     setError("");
     try {
@@ -496,7 +498,7 @@ export function World({
         action: "customize",
         appearance: draft,
       });
-      setSaved(draft);
+      onSave(draft);
       edit(undefined);
     } catch (e) {
       setError((e as Error).message);
@@ -504,50 +506,85 @@ export function World({
       setSaving(false);
     }
   }
+  const today = a.calendar.length - 1;
+  const seen = `island-reveal:${a.user.id}`;
+  const [intro, setIntro] = useState(() => {
+    if (
+      a.status !== "active" ||
+      matchMedia("(prefers-reduced-motion: reduce)").matches
+    )
+      return false;
+    try {
+      return !localStorage.getItem(seen);
+    } catch {
+      return false;
+    }
+  });
+  const firstActive = a.calendar.findIndex((entry) => entry.total > 0);
   const [selected, select] = useState(0),
-    [day, seek] = useState(89),
-    [playing, play] = useState(false),
-    [replay, setReplay] = useState(false);
+    [day, seek] = useState(intro ? Math.max(0, firstActive - 1) : today),
+    [playing, play] = useState(intro),
+    [replay, setReplay] = useState(intro);
   const landmarks = a.landmarks ?? [];
   const index = selected % Math.max(1, landmarks.length),
     site = landmarks[index];
-  const calendar = a.calendar.slice(0, day + 1),
-    current = calendar[day];
-  const days = calendar.filter((d) => d.total).length,
-    merges = calendar.reduce((n, d) => n + d.merged, 0);
-  const visible = landmarks.flatMap((l, i) => (l.firstDay <= day ? [i] : []));
-  const last = calendar.findLastIndex((d) => d.total);
-  const gap = calendar.findLastIndex((d) => !d.complete && !d.total);
-  const village: Village = {
-    appearance: draft ?? style,
-    seed: a.user.id,
-    buildings: visible,
-    growth: growth(days, merges, visible.length),
-    weather:
-      day === 89
-        ? a.health.stage
-        : gap > last || last < 0
-          ? null
-          : Math.min(3, Math.max(0, day - last - 1)),
-  };
+  const current = a.calendar[day];
+  const { village, days, merges } = islandFrame(a, day, draft ?? style);
+  const visible = village.buildings;
   const date = new Date(current.date).toLocaleDateString("en", {
     month: "short",
     day: "numeric",
     timeZone: "UTC",
   });
+  function finish() {
+    play(false);
+    seek(today);
+    setIntro(false);
+    setReplay(false);
+  }
+  useEffect(() => {
+    if (!intro) return;
+    try {
+      localStorage.setItem(seen, "1");
+    } catch {
+      /* Storage is optional. */
+    }
+  }, [intro, seen]);
+  useEffect(() => {
+    if (!replay) return;
+    const motion = matchMedia("(prefers-reduced-motion: reduce)");
+    function escape(e: KeyboardEvent) {
+      if (e.key === "Escape") finish();
+    }
+    window.addEventListener("keydown", escape);
+    motion.addEventListener("change", finish);
+    return () => {
+      window.removeEventListener("keydown", escape);
+      motion.removeEventListener("change", finish);
+    };
+  }, [replay, today]);
   useEffect(() => {
     if (!playing) return;
-    const id = setInterval(() => {
-      if (!document.hidden) seek((d) => Math.min(89, d + 1));
-    }, 12000 / 90);
+    const id = setInterval(
+      () => {
+        if (!document.hidden) seek((d) => Math.min(today, d + (intro ? 3 : 1)));
+      },
+      intro ? 90 : 12000 / (today + 1),
+    );
     return () => clearInterval(id);
-  }, [playing]);
+  }, [playing, intro, today]);
   useEffect(() => {
-    if (day === 89) play(false);
-  }, [day]);
+    if (day !== today) return;
+    if (intro) finish();
+    else play(false);
+  }, [day, intro, today]);
   const toggle = () => {
-    if (day === 89) seek(0);
-    play(!playing);
+    if (day === today) seek(0);
+    setIntro(false);
+    play(
+      !playing &&
+        (replay || !matchMedia("(prefers-reduced-motion: reduce)").matches),
+    );
     setReplay(true);
   };
   return (
@@ -755,7 +792,7 @@ export function World({
               >
                 {playing ? (
                   <Pause size={17} />
-                ) : day === 89 ? (
+                ) : day === today ? (
                   <RotateCcw size={17} />
                 ) : (
                   <Play size={17} />
@@ -766,30 +803,27 @@ export function World({
                 aria-valuetext={date}
                 type="range"
                 min={0}
-                max={89}
+                max={today}
                 value={day}
                 onChange={(e) => {
+                  setIntro(false);
                   play(false);
                   seek(e.target.valueAsNumber);
                 }}
               />
-              <button
-                onClick={() => {
-                  play(false);
-                  seek(89);
-                  setReplay(false);
-                }}
-              >
-                Today
-              </button>
+              <button onClick={finish}>{intro ? "Skip" : "Today"}</button>
               <div className="recap">
                 <strong>{date}</strong> ·{" "}
-                {current.total
-                  ? `${current.commits} commits · ${current.opened} opened · ${current.merged} merged`
-                  : current.complete
-                    ? "No public activity"
-                    : "Activity unknown"}
-                {!current.complete && current.total > 0 ? " · Partial" : ""}
+                {intro
+                  ? `${days} active ${days === 1 ? "day" : "days"} · ${merges} merged${a.partial ? " · Partial" : ""}`
+                  : current.total
+                    ? `${current.commits} commits · ${current.opened} opened · ${current.merged} merged`
+                    : current.complete
+                      ? "No public activity"
+                      : "Activity unknown"}
+                {!intro && !current.complete && current.total > 0
+                  ? " · Partial"
+                  : ""}
               </div>
             </>
           ) : (

@@ -11,6 +11,7 @@
     "@fontsource-variable/dm-sans": "^5.3.1",
     "@marsidev/react-turnstile": "^1.7.0",
     "@mastra/core": "^1.89.0",
+    "@napi-rs/canvas": "^1.2.1",
     "@vercel/functions": "^4.0.1",
     "convex": "^1.51.2",
     "cookie-parser": "^1.4.7",

@@ -6,6 +6,8 @@ import { health } from "./health";
 import { createProject, useProject } from "./project";
 import "./style.css";
 import { MyIsland, Runs, loginResult } from "./Runs";
+import { Guide } from "./Guide";
+import { measure } from "./measure";
 import { Startups } from "./Startups";
 import { Home } from "./Home";
 import { Ocean } from "./Ocean";
@@ -341,12 +343,16 @@ function Solo() {
     </div>
   );
 }
+window.addEventListener("error", () => measure("client_error"));
+window.addEventListener("unhandledrejection", () => measure("client_error"));
 const root = createRoot(document.getElementById("root")!);
 const slug = /^\/p\/([a-z0-9-]+)\/?$/.exec(location.pathname)?.[1];
 const login = /^\/@([^/]+)\/?$/.exec(location.pathname)?.[1];
 if (slug) root.render(<Page slug={slug} />);
 else if (login) root.render(<MyIsland preview={login} />);
 else if (location.pathname === "/") root.render(<Home />);
+else if (/^\/(privacy|support|terms|leaderboard)\/?$/.test(location.pathname))
+  root.render(<Guide page={location.pathname.split("/")[1]} />);
 else if (/^\/ocean\/?$/.test(location.pathname))
   root.render(<Ocean failed={loginResult === "failed"} />);
 else if (/^\/startups(?:\/[^/]+)?\/?$/.test(location.pathname))

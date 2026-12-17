@@ -379,6 +379,7 @@
   border-bottom: 1px solid #dedfd3;
 }
 .village-bar input[type="range"] {
+  height: 40px;
   width: auto;
   flex: 1;
   min-width: 72px;

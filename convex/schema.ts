@@ -82,6 +82,10 @@ export const pull = v.object({
 
 export default defineSchema({
   ...launchTables,
+  heartbeats: defineTable({
+    job: v.union(v.literal("runs"), v.literal("releases")),
+    at: v.number(),
+  }).index("by_job", ["job"]),
   friendships: defineTable({
     sender: v.number(),
     recipient: v.number(),
@@ -122,6 +126,7 @@ export default defineSchema({
     village: v.optional(village),
     appearance: v.optional(appearance),
     sentAt: v.optional(v.array(v.number())),
+    blocked: v.optional(v.array(player)),
     declined: v.optional(
       v.array(v.object({ sender: v.number(), until: v.number() })),
     ),

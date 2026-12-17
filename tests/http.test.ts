@@ -1,12 +1,24 @@
 import { once } from "node:events";
 import { expect, it, vi } from "vitest";
+import { ConvexHttpClient } from "convex/browser";
+import { convexTest } from "convex-test";
+import schema from "../convex/schema";
+import { internal } from "../convex/_generated/api";
 
 it("protects OAuth cookies and limits repeated proof requests per visitor", async ({
   onTestFinished,
 }) => {
   onTestFinished(() => {
     vi.unstubAllEnvs();
+    vi.restoreAllMocks();
   });
+  const db = convexTest(schema, import.meta.glob("../convex/**/*.*s"));
+  vi.spyOn(ConvexHttpClient.prototype, "mutation").mockImplementation(
+    (...[fn, args]) => db.mutation(fn, args),
+  );
+  vi.spyOn(ConvexHttpClient.prototype, "query").mockImplementation(
+    (...[fn, args]) => db.query(fn, args),
+  );
   vi.stubEnv("VERCEL", "1");
   vi.stubEnv("SERVER_KEY", "a".repeat(64));
   vi.stubEnv("VITE_CONVEX_URL", "http://127.0.0.1:3210");
@@ -38,4 +50,22 @@ it("protects OAuth cookies and limits repeated proof requests per visitor", asyn
   expect(blocked.headers.has("retry-after")).toBe(true);
   expect(blocked.headers.has("set-cookie")).toBe(false);
   expect((await login("192.0.2.2")).status).toBe(302);
+  const base = `http://127.0.0.1:${address.port}/api`;
+  expect((await fetch(`${base}/health`)).status).toBe(503);
+  for (const job of ["runs", "releases"] as const)
+    await db.mutation(internal.sync.complete, { job });
+  expect((await fetch(`${base}/health`)).status).toBe(200);
+  expect(
+    (
+      await fetch(`${base}/events`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          event: "client_error",
+          session: crypto.randomUUID(),
+          login: "private",
+        }),
+      })
+    ).status,
+  ).toBe(400);
 });

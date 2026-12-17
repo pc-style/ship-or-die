@@ -1,5 +1,10 @@
 /// <reference types="vite/client" />
 import { convexTest } from "convex-test";
+import type { ConvexHttpClient } from "convex/browser";
+import express from "express";
+import cookies from "cookie-parser";
+import { once } from "node:events";
+import { runApi } from "../runApi";
 import { afterEach, expect, it, vi } from "vitest";
 import { api } from "../convex/_generated/api";
 import schema from "../convex/schema";
@@ -39,6 +44,188 @@ async function lobby(mode: "race" | "survival" = "race") {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllEnvs();
+});
+
+it("blocks pending and accepted connections in both directions until explicitly unblocked", async () => {
+  const { db } = await lobby();
+  const connect = (user: number, login: string) =>
+    db.mutation(api.runs.connect, { serverKey, user, login, grant: "test" });
+  const sessions = [null, await connect(1, "one"), await connect(2, "two")];
+  const change = (
+    user: number,
+    action: "request" | "accept" | "block" | "unblock",
+  ) =>
+    db.mutation(api.runs.friendship, {
+      serverKey,
+      user,
+      session: sessions[user]!,
+      other: 3 - user,
+      action,
+    });
+  const list = (user: number) =>
+    db.query(api.runs.friends, { serverKey, user, target: 3 - user });
+  await change(2, "request");
+  await change(1, "block");
+  await change(1, "block");
+  expect(await list(1)).toMatchObject({
+    people: [],
+    blocked: [{ id: 2, login: "two" }],
+  });
+  expect(await list(2)).toMatchObject({
+    people: [],
+    blocked: [],
+    unavailable: true,
+  });
+  vi.setSystemTime(Date.now() + 365 * period);
+  await connect(2, "renamed");
+  await expect(change(2, "request")).rejects.toThrow(/unavailable/);
+  await expect(change(1, "request")).rejects.toThrow(/unavailable/);
+  await expect(change(1, "accept")).rejects.toThrow();
+  await change(1, "unblock");
+  await change(2, "request");
+  await change(1, "accept");
+  await change(2, "block");
+  expect((await list(1))?.people).toEqual([]);
+  await change(1, "block");
+  await change(2, "unblock");
+  await expect(change(2, "request")).rejects.toThrow(/unavailable/);
+  await db.mutation(api.runs.settings, {
+    serverKey,
+    user: 2,
+    session: sessions[2]!,
+    action: "delete",
+  });
+  expect((await list(1))?.blocked).toEqual([{ id: 2, login: "" }]);
+  sessions[2] = await connect(2, "new-account");
+  await expect(change(2, "request")).rejects.toThrow(/unavailable/);
+});
+
+it("deletes only the signed OAuth account and rejects its old cookie after rejoining", async ({
+  onTestFinished,
+}) => {
+  const { db, args } = await lobby();
+  vi.stubEnv("VERCEL", "1");
+  const connect = () =>
+    db.mutation(api.runs.connect, {
+      serverKey,
+      user: 1,
+      login: "Host",
+      grant: "test",
+    });
+  const session = await connect();
+  await db.mutation(api.runs.connect, {
+    serverKey,
+    user: 2,
+    login: player.login,
+    grant: "other",
+  });
+  await db.mutation(api.runs.friendship, {
+    serverKey,
+    user: 2,
+    other: 1,
+    action: "request",
+  });
+  await db.mutation(api.runs.join, { ...args, player });
+  await db.mutation(api.runs.start, { ...args, user: 1 });
+  vi.setSystemTime(3000);
+  await db.mutation(api.runs.record, { ...args, user: 2, proof });
+  await db.mutation(api.runs.record, {
+    ...args,
+    user: 1,
+    proof: { ...proof, authorId: 1, id: 8, number: 43 },
+  });
+  const solo = await db.mutation(api.runs.create, {
+    serverKey,
+    host,
+    name: "Solo",
+    mode: "race",
+    capacity: 2,
+    minimum: 1,
+    days: 7,
+  });
+  await db.run(async (ctx) => {
+    await ctx.db.insert("publicSnapshots", {
+      login: "host",
+      snapshot: "profile",
+      leaseUntil: 0,
+      freshUntil: 4000,
+      expires: 5000,
+    });
+  });
+  const app = express().use(express.json(), cookies(serverKey));
+  app.get("/login/:kind", (req, res) => {
+    res
+      .cookie(
+        "github",
+        {
+          kind: "github",
+          player: host,
+          expires: 10000,
+          oauth: req.params.kind !== "gist",
+          session: req.params.kind === "oauth" ? session : undefined,
+        },
+        { signed: true },
+      )
+      .end();
+  });
+  app.use("/api/runs", runApi(db as unknown as ConvexHttpClient, serverKey));
+  const server = app.listen(0, "127.0.0.1");
+  onTestFinished(() => {
+    server.close();
+  });
+  await once(server, "listening");
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("Missing port");
+  const root = `http://127.0.0.1:${address.port}`;
+  const cookie = async (kind: string) =>
+    (await fetch(`${root}/login/${kind}`)).headers
+      .get("set-cookie")!
+      .split(";")[0];
+  const remove = (cookie: string, actor = 1) =>
+    fetch(`${root}/api/runs/settings`, {
+      method: "POST",
+      headers: { cookie, "content-type": "application/json" },
+      body: JSON.stringify({ action: "delete", actor }),
+    });
+  const oauth = await cookie("oauth");
+  expect((await remove(oauth + "tampered")).status).toBe(401);
+  expect((await remove(await cookie("legacy"))).status).toBe(401);
+  expect((await remove(await cookie("gist"))).status).toBe(403);
+  expect((await remove(oauth, 2)).status).toBe(400);
+  await expect(
+    db.mutation(api.runs.settings, {
+      serverKey: "wrong",
+      session,
+      user: 1,
+      action: "delete",
+    }),
+  ).rejects.toThrow(/authorized/);
+  const success = await remove(oauth);
+  expect(success.status).toBe(200);
+  expect(success.headers.get("set-cookie")).toContain("github=;");
+  expect(await db.query(api.runs.get, args)).toMatchObject({
+    players: [player],
+    events: [proof],
+  });
+  expect(await db.query(api.runs.get, { serverKey, code: solo })).toBeNull();
+  expect(await db.run((ctx) => ctx.db.query("links").unique())).toMatchObject({
+    user: 2,
+    grant: "other",
+  });
+  expect(await db.run((ctx) => ctx.db.query("friendships").first())).toBeNull();
+  expect(
+    await db.run((ctx) => ctx.db.query("publicSnapshots").first()),
+  ).toBeNull();
+  expect(await connect()).not.toBe(session);
+  expect((await remove(oauth)).status).toBe(401);
+  await expect(
+    db.mutation(api.runs.settings, {
+      serverKey,
+      session,
+      user: 1,
+      action: "delete",
+    }),
+  ).rejects.toThrow();
 });
 
 it("keeps friend requests private, reciprocal and tied to GitHub IDs", async () => {
@@ -246,12 +433,18 @@ it("keeps public rank separate from lobbies, grants and competition credit", asy
     limited: false,
     history: [{ date: "1970-01-01", mode: "race", days: 7 }],
   });
+  expect(await db.query(api.runs.leaderboard, { serverKey })).toEqual([
+    { login: "person2", days: 11 },
+    { login: "person1", days: 10 },
+    { login: "person3", days: 10 },
+  ]);
   expect(
     (await db.query(api.runs.account, { serverKey, user: host.id })).stats
       .merges,
   ).toBe(0);
   vi.setSystemTime(3000 + period);
   expect((await profile()).rank).toBeNull();
+  expect(await db.query(api.runs.leaderboard, { serverKey })).toEqual([]);
   await db.mutation(api.runs.settings, {
     serverKey,
     user: host.id,

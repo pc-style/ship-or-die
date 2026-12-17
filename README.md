@@ -6,7 +6,11 @@
 
 Sign in and open **My island → Customize** to change the scenery, wildlife, village, and boat. A first qualifying PR unlocks a buoy, merges on three distinct UTC days unlock a kite, and ten unique merged PRs unlock a galleon. Only merges credited in runs count toward rewards.
 
-[Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
+[![pc-style’s island](https://ship-or-die.pcstyle.dev/api/profiles/pc-style/island.png)](https://ship-or-die.pcstyle.dev/@pc-style)
+
+Open your public island and copy the README embed to show your own island. You can also save a PNG or export a replay in supported browsers.
+
+[Leaderboard](https://ship-or-die.pcstyle.dev/leaderboard) · [Privacy](https://ship-or-die.pcstyle.dev/privacy) · [Terms](https://ship-or-die.pcstyle.dev/terms) · [Support](https://ship-or-die.pcstyle.dev/support) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
 ## Local preview
 

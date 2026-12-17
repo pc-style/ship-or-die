@@ -4,6 +4,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { ConvexClient, type ConvexHttpClient } from "convex/browser";
 import { z } from "zod";
 import { api } from "./convex/_generated/api.js";
+import type { Id } from "./convex/_generated/dataModel.js";
 import { verifyGist, verifyPull, RaceProofError } from "./githubRace.ts";
 import { standings, type Player } from "./standings.ts";
 import { syncSignature } from "./syncAuth.ts";
@@ -47,8 +48,13 @@ function identity(req: Request): Player | null {
     ? session.player
     : null;
 }
-function signIn(res: Response, player: Player, oauth = false) {
-  setRunCookie(res, "github", { kind: "github", player, oauth }, 30 * 86400000);
+function signIn(res: Response, player: Player, session?: Id<"links">) {
+  setRunCookie(
+    res,
+    "github",
+    { kind: "github", player, oauth: !!session, session },
+    30 * 86400000,
+  );
   return player;
 }
 const challenge = (nonce: string) =>
@@ -116,17 +122,35 @@ export function runApi(db: ConvexHttpClient, serverKey: string) {
         req.query.code,
         session.verifier,
       );
-      await db.mutation(api.runs.connect, {
+      const linkId = await db.mutation(api.runs.connect, {
         user: player.id,
         login: player.login,
         grant,
         serverKey,
       });
-      signIn(res, player, true);
+      signIn(res, player, linkId);
       res.redirect(session.back + "?login=ok");
     } catch {
       res.redirect(failed);
     }
+  });
+  router.use(async (req, res, next) => {
+    const user = identity(req);
+    const cookie = req.signedCookies.github;
+    if (
+      user &&
+      cookie.oauth &&
+      (!cookie.session ||
+        !(await db.query(api.runs.sessionValid, {
+          serverKey,
+          user: user.id,
+          session: cookie.session,
+        })))
+    ) {
+      delete req.signedCookies.github;
+      res.clearCookie("github", { path: "/api/runs" });
+    }
+    next();
   });
   router.get("/me", async (req, res) => {
     const user = identity(req);
@@ -151,6 +175,7 @@ export function runApi(db: ConvexHttpClient, serverKey: string) {
       user && req.signedCookies.github.oauth
         ? await db.query(api.runs.friends, {
             serverKey,
+            session: req.signedCookies.github.session,
             user: user.id,
             target,
             asOf: Date.now(),
@@ -168,7 +193,15 @@ export function runApi(db: ConvexHttpClient, serverKey: string) {
       .strictObject({
         actor: z.int().positive(),
         other: z.int().positive(),
-        action: z.enum(["request", "accept", "decline", "cancel", "remove"]),
+        action: z.enum([
+          "request",
+          "accept",
+          "decline",
+          "cancel",
+          "remove",
+          "block",
+          "unblock",
+        ]),
       })
       .safeParse(req.body);
     if (!input.success || input.data.actor !== user.id)
@@ -178,6 +211,7 @@ export function runApi(db: ConvexHttpClient, serverKey: string) {
     const { other, action } = input.data;
     await db.mutation(api.runs.friendship, {
       serverKey,
+      session: req.signedCookies.github.session,
       user: user.id,
       other,
       action,
@@ -196,6 +230,7 @@ export function runApi(db: ConvexHttpClient, serverKey: string) {
         .status(400)
         .json({ error: "Check your account and refresh the page." });
     const action = req.body.action;
+    const session = req.signedCookies.github.session;
     if (action === "customize") {
       const paint = z.literal([0, 1, 2, 3, 4, 5, 6, 7]);
       const input = z
@@ -240,15 +275,25 @@ export function runApi(db: ConvexHttpClient, serverKey: string) {
         return res.status(400).json({ error: "Invalid island style." });
       await db.mutation(api.runs.customize, {
         user: user.id,
+        session,
         serverKey,
         appearance: input.data,
       });
       return res.json({});
     }
     if (action === "sync") return res.json({ active: await sync(user.id) });
-    if (!["enable", "disable", "disconnect"].includes(action))
+    if (!["enable", "disable", "disconnect", "delete"].includes(action))
       return res.status(400).json({ error: "Unknown action." });
-    await db.mutation(api.runs.settings, { user: user.id, action, serverKey });
+    await db.mutation(api.runs.settings, {
+      user: user.id,
+      action,
+      session,
+      serverKey,
+    });
+    if (action === "delete" || action === "disconnect") {
+      for (const name of ["github", "oauth", "challenge"])
+        res.clearCookie(name, { path: "/api/runs" });
+    }
     res.json({});
   });
   router.post("/challenge", proofLimit, (_req, res) => {
@@ -283,6 +328,7 @@ export function runApi(db: ConvexHttpClient, serverKey: string) {
     const code = await db.mutation(api.runs.create, {
       serverKey,
       host,
+      session: req.signedCookies.github.session,
       ...data.data,
     });
     res.json({ code });
@@ -304,7 +350,11 @@ export function runApi(db: ConvexHttpClient, serverKey: string) {
       ocean && user
         ? live.onUpdate(
             api.runs.friends,
-            { serverKey, user: user.id },
+            {
+              serverKey,
+              user: user.id,
+              session: req.signedCookies.github.session,
+            },
             () => {
               if (!res.writableEnded && !res.destroyed)
                 res.write("data: changed\n\n");
@@ -345,7 +395,12 @@ export function runApi(db: ConvexHttpClient, serverKey: string) {
       return res.status(401).json({ error: "Sign in or join this run first." });
     const args = { serverKey, code, user: player.id };
     if (action === "join")
-      await db.mutation(api.runs.join, { serverKey, code, player });
+      await db.mutation(api.runs.join, {
+        serverKey,
+        code,
+        player,
+        session: req.signedCookies.github.session,
+      });
     else if (action === "start") await db.mutation(api.runs.start, args);
     else if (action === "post") {
       if (!run.players.some((p) => p.id === player.id) || !run.start)

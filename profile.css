@@ -1,4 +1,64 @@
 .personal.profile {
+  .tools.island-share {
+    gap: 6px;
+  }
+  .island-share button {
+    padding-inline: 11px;
+    background: #efeee8;
+  }
+  .island-share button:enabled:hover {
+    background: #e1e8df;
+  }
+  .island-share small {
+    color: #536268;
+  }
+  .milestone {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 8px;
+    padding-top: 16px;
+    border-top: 1px solid #dedfd3;
+    color: #536268;
+  }
+  .milestone strong {
+    color: #24251f;
+  }
+  .milestone progress {
+    grid-column: 1 / -1;
+    width: 100%;
+    height: 8px;
+    accent-color: #347036;
+  }
+  .week {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 4px;
+    margin-top: 16px;
+    text-align: center;
+    color: #536268;
+    font-size: 13px;
+  }
+  .week strong {
+    color: #24251f;
+  }
+  .week .track {
+    display: flex;
+    align-items: end;
+    height: 52px;
+    margin: 5px 0;
+    background: #efeee8;
+    border-radius: 3px;
+    overflow: hidden;
+  }
+  .track > div {
+    width: 100%;
+    background-color: #6da749;
+    border-radius: 3px;
+  }
+  .track > div.partial {
+    min-height: 5px;
+    background-color: #aed082;
+  }
   .calendar {
     display: grid;
     grid-auto-flow: column;
@@ -20,6 +80,7 @@
   .calendar [data-level="3"] {
     background: #347036;
   }
+  .week .partial,
   .calendar .partial {
     background-image: repeating-linear-gradient(
       135deg,

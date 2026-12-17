@@ -6,9 +6,54 @@ import { request } from "./project";
 import type { Player } from "./standings";
 import type { Profile } from "./profileApi";
 import type { ShippingStats } from "./rewards";
+import type { Appearance } from "./seascape";
+import type { ActivityFound } from "./publicActivity";
+import { IslandDownloads } from "./IslandDownloads";
+import { Notifications } from "./Notifications";
 import "./profile.css";
 import { World } from "./World";
 import { FriendTools } from "./Ocean";
+
+function WeeklyRecap({ activity }: { activity: ActivityFound }) {
+  const week = activity.calendar.slice(-7);
+  const peak = Math.max(1, ...week.map((day) => day.total));
+  const total = (key: "commits" | "opened" | "merged") =>
+    week.reduce((sum, day) => sum + day[key], 0);
+  return (
+    <>
+      <h2>Last 7 days</h2>
+      <div className="week" aria-label="Public events by UTC day">
+        {week.map((day) => (
+          <div
+            key={day.date}
+            title={`${day.date} UTC: ${day.commits} commits · ${day.opened} opened · ${day.merged} merged${day.complete ? "" : " (partial)"}`}
+          >
+            <strong>
+              {day.complete ? day.total : day.total ? `${day.total}+` : "?"}
+            </strong>
+            <div className="track">
+              <div
+                className={day.complete ? "" : "partial"}
+                style={{ height: `${(100 * day.total) / peak}%` }}
+              />
+            </div>
+            <time dateTime={day.date}>
+              {new Date(day.date).toLocaleDateString("en", {
+                weekday: "short",
+                timeZone: "UTC",
+              })}
+            </time>
+          </div>
+        ))}
+      </div>
+      <p>
+        {total("commits")} commits · {total("opened")} issues or PRs opened ·{" "}
+        {total("merged")} PRs merged
+        {week.some((day) => !day.complete) && " · Partial week"}
+      </p>
+    </>
+  );
+}
 
 export function PublicIsland({
   login,
@@ -24,6 +69,7 @@ export function PublicIsland({
   loginFailed: boolean;
 }) {
   const [data, setData] = useState<Profile>();
+  const [saved, setSaved] = useState<Appearance>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [attempt, retry] = useState(0);
@@ -95,6 +141,10 @@ export function PublicIsland({
       : expected !== null && Number(expected) !== found.user.id);
   const stage = !mismatch ? found?.health.stage : null;
   const c = data?.competition;
+  const appearance = saved ?? c?.appearance ?? undefined;
+  const next = found?.achievements
+    .filter((item) => !item.earned)
+    .sort((a, b) => b.progress / b.target - a.progress / a.target)[0];
   const profile = `${location.origin}/@${found?.user.login}`;
   const badge = `${location.origin}/api/profiles/${found?.user.login}/badge.svg`;
   return (
@@ -124,7 +174,8 @@ export function PublicIsland({
           <World
             key={`${found.user.id}:${viewer?.id === found.user.id}`}
             activity={found}
-            appearance={c?.appearance}
+            appearance={appearance}
+            onSave={setSaved}
             stats={c && viewer?.id === found.user.id ? stats : undefined}
           />
         )}
@@ -245,12 +296,42 @@ export function PublicIsland({
                 <p key={note}>{note}</p>
               ))}
             <div className="tools">
-              <Copy label="Copy profile link" text={profile} />
-              <FriendTools id={found.user.id} viewer={viewer?.id} />
+              {viewer ? (
+                <FriendTools id={found.user.id} viewer={viewer.id} />
+              ) : (
+                <a className="github-link" href="/island">
+                  Claim your own island
+                </a>
+              )}
             </div>
+            <div className="tools island-share">
+              <Copy label="Copy profile link" text={profile} />
+              <IslandDownloads activity={found} appearance={appearance} />
+            </div>
+            {next && !data?.pending && (
+              <div className="milestone">
+                <strong>Next: {next.title}</strong>
+                <span>
+                  {next.progress}/{next.target}
+                </span>
+                <progress
+                  aria-label={next.title}
+                  value={next.progress}
+                  max={next.target}
+                />
+                {next.rule}
+              </div>
+            )}
+            <WeeklyRecap activity={found} />
+            {personal &&
+              viewer &&
+              !data?.pending &&
+              !error &&
+              !found.notes.some((note) =>
+                note.startsWith("Live refresh delayed"),
+              ) && <Notifications user={viewer.id} island={found} />}
             <h2>
-              {found.totals.activeDays} active{" "}
-              {found.totals.activeDays === 1 ? "day" : "days"} ·{" "}
+              {found.totals.activeDays}/90 active days ·{" "}
               {found.streak.current
                 ? `${found.streak.current}-day streak`
                 : "No active streak"}
@@ -352,12 +433,16 @@ export function PublicIsland({
                 ))}
               </ul>
             )}
-            <h2>README badge</h2>
+            <h2>README embeds</h2>
             <div className="tools">
               <img src={badge} alt="Island health badge" />
               <Copy
-                label="Copy Markdown"
+                label="Copy badge Markdown"
                 text={`[![Ship or Die](${badge})](${profile})`}
+              />
+              <Copy
+                label="Copy island Markdown"
+                text={`[![@${found.user.login}’s island](${location.origin}/api/profiles/${found.user.login}/island.png)](${profile})`}
               />
             </div>
           </>

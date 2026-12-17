@@ -21,6 +21,9 @@ import { request } from "./project";
 import { raceCopy as words } from "./raceCopy";
 import { islandCopy } from "./islandCopy";
 import { PublicIsland } from "./PublicIsland";
+import { Notifications } from "./Notifications";
+import { measure } from "./measure";
+import { ReportAbuse } from "./Ocean";
 import { Copy } from "./CopyButton";
 import { rewards, progress as lifetime } from "./rewards";
 import { period, settlement, standings, type Player } from "./standings";
@@ -34,10 +37,17 @@ const accounts = new BroadcastChannel("ship-or-die-account");
 export const loginResult = new URLSearchParams(location.search).get("login");
 if (loginResult) {
   history.replaceState(null, "", location.pathname);
-  if (loginResult === "ok") accounts.postMessage("changed");
+  if (loginResult === "ok") {
+    accounts.postMessage("changed");
+    request("runs/me")
+      .then(({ authorized }) => {
+        if (authorized) measure("github_connected");
+      })
+      .catch(() => {});
+  }
 }
 
-function Header({ children }: { children: ReactNode }) {
+export function Header({ children }: { children: ReactNode }) {
   return (
     <header>
       <a className="brand" href="/">
@@ -86,6 +96,7 @@ function Invite({ url, name }: { url: string; name: string }) {
   async function copyLink() {
     try {
       await navigator.clipboard.writeText(url);
+      measure("invite_shared");
       setNotice("Link copied.");
     } catch {
       selectLink();
@@ -99,6 +110,7 @@ function Invite({ url, name }: { url: string; name: string }) {
         text: `Join ${name} on Ship or Die`,
         url,
       });
+      measure("invite_shared");
     } catch (e) {
       if (e instanceof DOMException && e.name === "AbortError") return;
       selectLink();
@@ -177,31 +189,36 @@ function Connect({
   }
   if (oauth !== false)
     return (
-      <button
-        className="post"
-        type="button"
-        disabled={oauth === undefined}
-        onClick={() => {
-          if (/^\/runs\/?$/.test(location.pathname)) {
-            const form = document.querySelector<HTMLFormElement>("#setup")!;
-            sessionStorage.setItem(
-              "setup",
-              JSON.stringify({
-                ...Object.fromEntries(new FormData(form)),
-                survival:
-                  form
-                    .querySelector(".mode button:last-child")
-                    ?.getAttribute("aria-pressed") === "true",
-              }),
+      <div className="sign-in">
+        <button
+          className="post"
+          type="button"
+          disabled={oauth === undefined}
+          onClick={() => {
+            if (/^\/runs\/?$/.test(location.pathname)) {
+              const form = document.querySelector<HTMLFormElement>("#setup")!;
+              sessionStorage.setItem(
+                "setup",
+                JSON.stringify({
+                  ...Object.fromEntries(new FormData(form)),
+                  survival:
+                    form
+                      .querySelector(".mode button:last-child")
+                      ?.getAttribute("aria-pressed") === "true",
+                }),
+              );
+            }
+            location.assign(
+              `/api/runs/github?back=${encodeURIComponent(location.pathname.replace(/\/$/, ""))}`,
             );
-          }
-          location.assign(
-            `/api/runs/github?back=${encodeURIComponent(location.pathname.replace(/\/$/, ""))}`,
-          );
-        }}
-      >
-        {label === "Connect GitHub" ? "Sign in with GitHub" : label}
-      </button>
+          }}
+        >
+          {label === "Connect GitHub" ? "Sign in with GitHub" : label}
+        </button>
+        <small>
+          <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a>
+        </small>
+      </div>
     );
   return (
     <>
@@ -444,7 +461,7 @@ export function MyIsland({ preview }: { preview?: string }) {
         action,
         actor: data?.user?.id,
       });
-      if (action === "disconnect") {
+      if (action === "disconnect" || action === "delete") {
         accounts.postMessage("changed");
         location.reload();
         return;
@@ -618,17 +635,36 @@ export function MyIsland({ preview }: { preview?: string }) {
             ) : (
               <p>Post public PR links manually in your run.</p>
             )}
-            <button
-              disabled={busy}
-              onClick={() =>
-                act(async () => {
-                  await signOut();
-                  await refresh();
-                })
-              }
-            >
-              Sign out
-            </button>
+            <div className="tools account-tools">
+              <button
+                disabled={busy}
+                onClick={() =>
+                  act(async () => {
+                    await signOut();
+                    await refresh();
+                  })
+                }
+              >
+                Sign out
+              </button>
+              <ReportAbuse />
+              {account?.linked && data.authorized && (
+                <button
+                  className="delete-account"
+                  disabled={busy}
+                  onClick={() => {
+                    if (
+                      confirm(
+                        `Permanently delete @${data.user!.login}’s Ship or Die account? This removes your GitHub connection, friends, island settings, run history and credits. You can’t undo this. Your GitHub account won’t be deleted.`,
+                      )
+                    )
+                      change("delete");
+                  }}
+                >
+                  Delete account
+                </button>
+              )}
+            </div>
           </>
         )}
       </>
@@ -689,7 +725,10 @@ function Board({
   const action = (name: string, data = {}) =>
     act(async () => {
       await request(`runs/${code}/${name}`, data);
-      if (name === "join") reconnect();
+      if (name === "join") {
+        measure("run_joined");
+        reconnect();
+      }
       if (name === "post") dialog.current?.close();
     });
   const flag = (row: Row) => (
@@ -783,6 +822,12 @@ function Board({
             </button>
           </div>
         </div>
+        {me && !lobby && !survival && !finished && (
+          <Notifications
+            user={me.id}
+            race={{ code: run.code, name: run.name, rows }}
+          />
+        )}
         {loginResult === "failed" && (
           <p role="alert">GitHub sign-in didn’t finish. Try again.</p>
         )}
