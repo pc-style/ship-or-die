@@ -138,6 +138,166 @@ function sprite(name: string, pattern: string, colors: string[]) {
   return { name, width, height: rows.length, pixels };
 }
 const empty = sprite("None", ".", []);
+const inks = [
+  "#252643",
+  "#ef4a39",
+  "#ffbf37",
+  "#fff4d9",
+  "#339c91",
+  "#804530",
+  "#7195bc",
+  "#db82d8",
+  "#704aaf",
+  "#92d65c",
+];
+export const aircraft = [
+  empty,
+  sprite(
+    "Balloon",
+    "..111../.13131./1131311/1131311/.13131./..111../..0.0../..555..",
+    inks,
+  ),
+  sprite("Blimp", "...66666../6.6333336/6663333336/6.6666666/...0550", inks),
+  sprite("Saucer", "...444.../..43334../.6666666./020202020/..00000..", inks),
+  sprite(
+    "Biplane",
+    "..11111../1...5...0/111222110/.000000.0/..11111../...0.0...",
+    inks,
+  ),
+  sprite(
+    "Sky whale",
+    "....33..../0....3..../66.6666666/.666663066/..6333333/...66",
+    inks,
+  ),
+  sprite(
+    "Paper plane",
+    ".......33/....3333./.333633../..6633.../..6.3....",
+    inks,
+  ),
+  sprite(
+    "Flying castle",
+    "..1...1../..0...0../.666.666./.3033303./.3330333./444444444/.5555555./..55.55../..5......",
+    inks,
+  ),
+];
+export const particles = [
+  empty,
+  sprite("Snow", ".3./333/.3.", inks),
+  sprite("Petals", "77./.77", inks),
+  sprite("Fireflies", "22/23", inks),
+  sprite("Leaves", "..9/.99/44.", inks),
+  sprite("Stardust", "..2../..3../23332/..3../..2..", inks),
+  sprite("Embers", ".2/21/1.", inks),
+  sprite("Bubbles", ".33./3..6/6..6/.66.", inks),
+];
+export const fish = [
+  empty,
+  sprite("Clownfish", "...1131./1.113131/11113130/1.113131/...1131.", inks),
+  sprite("Shark", "...6..../..66..../6.66666./66666606/6.33333.", inks),
+  sprite("Octopus", "..777../.77777./.70707./..777../7787877/7.7.7.7", inks),
+  sprite("Turtle", "..4.4.../.49994.4/44949440/.44444../..4.4...", inks),
+  sprite("Stingray", "....0.../...00.../00000003/...00.../....0...", inks),
+  sprite("Goldfish", "2..22../2222220/2.22222/...11..", inks),
+  sprite("Jellyfish", "..888../.87778./8773778/8888888/.7.7.7./7.7.7..", inks),
+];
+export const corals = [
+  empty,
+  sprite("Fan coral", "..1...1/1.1.1.1/111.111/..111../...1...", inks),
+  sprite("Kelp", "..9../4.94./9494./.9449/..44.", inks),
+  sprite("Clam", "..33../.3773./883388/.8888.", inks),
+  sprite("Starfish", "...2.../..222../2222222/..121../.1...1.", inks),
+  sprite("Anemone", "7.7.7/.777./87878/.888.", inks),
+  sprite("Crystal", "..3.../.36.3./.66.6./68668./.8888.", inks),
+  sprite("Sponges", "..22../2.21.2/212122/11111.", inks),
+];
+export const floats = [
+  empty,
+  sprite("Duck", "....22./....202/2...221/222222./.2222..", inks),
+  sprite("Bottle", "....5/...34/..34./.344./.44..", inks),
+  sprite("Raft", "...5../...52./...522/555555/252525", inks),
+  sprite("Lily pad", "..737../.97779./4999944/.44444.", inks),
+  sprite("Beach ball", "..33../.3311./333111/662211/.6622./..66..", inks),
+  sprite("Iceberg", "...3.../..336../.33366./3336666/6666666", inks),
+  sprite("Paper boat", "...3.../..33.../.333.../3333333/.66666.", inks),
+];
+export const towers = [
+  empty,
+  sprite(
+    "Lighthouse",
+    "...1.../..111../.00000./..323../.00000./..333../..111../..333../.11111./.33333./.33033./0000000",
+    inks,
+  ),
+  sprite(
+    "Watchtower",
+    "...5.../..555../.55555./0000000/.5...5./.55555./..5.5../.55.55./.5...5.",
+    inks,
+  ),
+  sprite(
+    "Pagoda",
+    "...2.../..111../0000000/..121../.11111./0000000/.12121./.11111./0000000/.11011.",
+    inks,
+  ),
+  sprite(
+    "Radio mast",
+    "...1.../.6.0.6./.66666./...0.../..606../..0.0../.60006./.0...0.",
+    inks,
+  ),
+  sprite(
+    "Clock tower",
+    "...4.../..444../.44444./.53335./.53035./.53305./.55555./.53235./.53035.",
+    inks,
+  ),
+  sprite(
+    "Obelisk",
+    "..2../.282./.808./.808./.808./.808./.808./82228/00000",
+    inks,
+  ),
+  sprite(
+    "Observatory",
+    ".....00/....66./..666../.63366./6666666/0000000/.33333./.30303./.33333./.33033.",
+    inks,
+  ),
+];
+export const cargo = [
+  empty,
+  sprite("Treasure", ".55555./5222225/0002000/5552555/5555555", inks),
+  sprite("Barrel", ".555./00000/52525/52525/00000/.555.", inks),
+  sprite("Crate", "55555/52525/55255/52525/55555", inks),
+  sprite("Campfire", "...1.../..11.1./.11211./.12221./..222../5500055", inks),
+  sprite("Picnic", "..555../.5...5./3913313/2222222/.55555.", inks),
+  sprite("Gem pile", "...3.../..387../.36873./3678873/2222222", inks),
+  sprite("Parcels", "..2.2../.11211./.11211./7724434/7724434", inks),
+];
+export const trims = [
+  "#fff4d9",
+  "#ff6350",
+  "#ffca39",
+  "#72f1cb",
+  "#73cdff",
+  "#ac85fb",
+  "#ff91cd",
+  "#272743",
+];
+export const beaches = [
+  "#ffe5a2",
+  "#fffaf0",
+  "#e49453",
+  "#b8674a",
+  "#f2a0b0",
+  "#a4cdb0",
+  "#8594b5",
+  "#332d3e",
+];
+export const ridges = [
+  ["#7fb7b8", "#559da5"],
+  ["#b9e2ed", "#739eba"],
+  ["#a9d879", "#326454"],
+  ["#ffba80", "#ac4e53"],
+  ["#fca7c1", "#b55378"],
+  ["#bb97eb", "#573771"],
+  ["#7280ab", "#343758"],
+  ["#424058", "#191529"],
+];
 const fur = (color: string, accent: string) => [
   "#29263b",
   color,
@@ -519,9 +679,32 @@ export function seascape(canvas: HTMLCanvasElement) {
             horizon - f(h),
             1,
             f(h),
-            sky ? seas[style?.sea ?? 0][k + 2] : k ? "#559da5" : "#7fb7b8",
+            style?.ridge
+              ? ridges[style.ridge][k]
+              : sky
+                ? seas[style?.sea ?? 0][k + 2]
+                : ridges[0][k],
           );
         }
+      if (style?.aircraft)
+        drawSprite(
+          aircraft[style.aircraft],
+          W * 0.36 + sin(T * 0.2) * 16,
+          26 + sin(T) * 2,
+          2,
+        );
+      if (style?.particles) {
+        const rising = [3, 6, 7].includes(style.particles);
+        for (let i = 0; i < W / 15; i++) {
+          const y = (rand(i + 70) * horizon + T * 6) % horizon;
+          drawSprite(
+            particles[style.particles],
+            rand(i + 44) * W + sin(T + i) * 6,
+            rising ? horizon - y : y,
+            1,
+          );
+        }
+      }
       for (let i = 0; i < 7; i++) {
         let x = W * 0.18 + ((i * 11 + T * 3) % 75),
           y = 30 + rand(i) * 18 + sin(T + i) * 2;
@@ -801,8 +984,18 @@ export function seascape(canvas: HTMLCanvasElement) {
       h = Math.round(w * 0.29),
       seed = village.seed * 19;
     oval(0, 9, w + 10, h + 10, "#09577666");
-    oval(0, 5, w + 7, h + 7, decor?.sea ? seas[decor.sea][0] : "#67e0c2");
-    oval(0, 4, w + 4, h + 5, "#d6ffe0");
+    oval(
+      0,
+      5,
+      w + 7,
+      h + 7,
+      decor?.tide
+        ? trims[decor.tide]
+        : decor?.sea
+          ? seas[decor.sea][0]
+          : "#67e0c2",
+    );
+    oval(0, 4, w + 4, h + 5, decor?.foam ? trims[decor.foam] : "#d6ffe0");
     for (let i = -w; i <= w; i++) {
       let a = Math.sqrt(1 - (i * i) / (w * w)),
         v = f(
@@ -811,7 +1004,7 @@ export function seascape(canvas: HTMLCanvasElement) {
         b = f(-a * h + 3 * sin(i * 0.14 + seed)),
         l = f(8 + a * 5 + 2 * sin(i * 0.4));
       r(i, b, 1, v + l - b, "#a36845");
-      r(i, v + l - 4, 1, 5, "#ffe5a2");
+      r(i, v + l - 4, 1, 5, beaches[decor?.beach ?? 0]);
       r(
         i,
         v,
@@ -955,6 +1148,40 @@ export function seascape(canvas: HTMLCanvasElement) {
       for (const side of [-1, 1])
         drawSprite(lantern, side * w * 0.47, h * 0.86, 2);
     }
+    if (decor?.tower) {
+      const x = w * 0.83;
+      oval(x, 11, 9, 3, "#34283b66");
+      drawSprite(towers[decor.tower], x, 11, 2);
+    }
+    if (decor?.cargo) drawSprite(cargo[decor.cargo], -w * 0.3, h + 3, 2);
+    if (decor?.bunting) {
+      for (const x of [-25, 25]) r(x, -49, 1, 49, "#533634");
+      for (let x = -25; x <= 25; x++) {
+        const y = -49 + 6 * cos(x / 16);
+        r(x, y, 1, 1, "#38273b");
+        const size = 4 - Math.abs(((x + 28) % 8) - 4);
+        if (size) r(x, y + 1, 1, size, trims[decor.bunting]);
+      }
+    }
+    if (decor?.fish)
+      drawSprite(
+        fish[decor.fish],
+        -62 + sin(T * 0.65) * 13,
+        52 + cos(T) * 3,
+        2,
+      );
+    if (decor?.coral) {
+      for (const side of [-1, 1])
+        for (let j = 0; j < 3; j++)
+          drawSprite(
+            corals[decor.coral],
+            side * (w + 3 - j * 8),
+            15 + j * 5,
+            j === 1 ? 2 : 1,
+          );
+    }
+    if (decor?.float)
+      drawSprite(floats[decor.float], 60, 48 + sin(T * 2) * 2, 2);
     if (decor?.pet) {
       const x = 4 + sin(T * 0.7) * w * 0.21;
       oval(x, h - 2, 9, 2, "#38263769");

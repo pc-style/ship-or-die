@@ -22,13 +22,17 @@
 .profile:has(.island-paint) .island-challenge {
   display: none;
 }
-.island-paint > div:not(.paint-panel),
+.paint-actions,
 .reward-heading,
 .decorations {
   display: flex;
   align-items: center;
 }
 .paint-sections {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 3px;
+  padding-bottom: 8px;
   border-bottom: 1px solid #dedfd3;
 }
 .contest .paint-sections button {
@@ -37,17 +41,17 @@
   justify-content: center;
   gap: 4px;
   font-size: 13px;
-  padding: 6px 0 10px;
-  border-radius: 0;
+  padding: 5px 0;
+  border-radius: 7px;
   background: transparent;
   color: #536568;
 }
-.contest .paint-sections button[aria-pressed="true"] {
-  box-shadow: inset 0 -3px #165c61;
-  color: #144e53;
-}
 .contest .paint-sections button:hover {
   background: #ebf0e9;
+}
+.contest .paint-sections button[aria-selected="true"] {
+  background: #165c61;
+  color: white;
 }
 .paint-panel {
   min-height: 216px;
@@ -190,7 +194,7 @@
   }
 }
 .village:has(.island-paint) .seascape {
-  height: clamp(210px, min(66vw, calc(100svh - 460px)), 560px);
+  height: clamp(210px, min(66vw, calc(100svh - 510px)), 560px);
 }
 .personal.profile .horizon {
   background: #fcfbf7;

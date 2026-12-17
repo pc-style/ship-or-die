@@ -15,6 +15,10 @@ import {
   Wind,
   Sailboat,
   Sun,
+  Cloud,
+  Fish,
+  Waves,
+  Castle,
   Lamp,
   Mountain,
   PawPrint,
@@ -33,6 +37,16 @@ import type { ActivityFound } from "./publicActivity";
 import { trophies, type ShippingStats } from "./rewards";
 import {
   flags,
+  aircraft,
+  particles,
+  ridges,
+  beaches,
+  trims,
+  fish,
+  corals,
+  floats,
+  towers,
+  cargo,
   skies,
   horizons,
   seas,
@@ -171,6 +185,7 @@ function sprites(art: typeof pets) {
     ),
   }));
 }
+const trimNames = ["Red", "Gold", "Mint", "Blue", "Violet", "Pink", "Ink"];
 const sections = [
   [
     "Scene",
@@ -209,6 +224,31 @@ const sections = [
             "Amethyst",
           ],
           seas,
+        ),
+      ],
+    ],
+  ],
+  [
+    "Air",
+    Cloud,
+    [
+      ["aircraft", "Flyover", sprites(aircraft)],
+      ["particles", "Drift", sprites(particles)],
+      [
+        "ridge",
+        "Distant hills",
+        paints(
+          [
+            "Auto",
+            "Alpine",
+            "Forest",
+            "Mesa",
+            "Cherry",
+            "Lilac",
+            "Dusk",
+            "Silhouette",
+          ],
+          ridges,
         ),
       ],
     ],
@@ -268,6 +308,48 @@ const sections = [
           paths,
         ),
       ],
+    ],
+  ],
+  [
+    "Coast",
+    Waves,
+    [
+      [
+        "beach",
+        "Beach",
+        paints(
+          [
+            "Sand",
+            "Pearl",
+            "Ochre",
+            "Clay",
+            "Shell",
+            "Jade",
+            "Slate",
+            "Basalt",
+          ],
+          beaches,
+        ),
+      ],
+      [
+        "foam",
+        "Foam",
+        paints(["Sea glass", ...trimNames], ["#d6ffe0", ...trims.slice(1)]),
+      ],
+      [
+        "tide",
+        "Shallows",
+        paints(["Auto", ...trimNames], ["#67e0c2", ...trims.slice(1)]),
+      ],
+    ],
+  ],
+  [
+    "Reef",
+    Fish,
+    [
+      ["fish", "Sea life", sprites(fish)],
+      ["coral", "Reef bed", sprites(corals)],
+      ["float", "Afloat", sprites(floats)],
     ],
   ],
   [
@@ -333,6 +415,22 @@ const sections = [
           ["Amber", "Ivory", "Ember", "Ice", "Lime", "Pink", "Violet", "Dark"],
           lights,
         ),
+      ],
+    ],
+  ],
+  [
+    "Port",
+    Castle,
+    [
+      ["tower", "Tower", sprites(towers)],
+      ["cargo", "Cargo", sprites(cargo)],
+      [
+        "bunting",
+        "Bunting",
+        [
+          { name: "None", preview: <Ban size={19} /> },
+          ...paints(trimNames, trims.slice(1)),
+        ],
       ],
     ],
   ],
@@ -495,13 +593,32 @@ export function World({
         <div className="island-paint">
           <div
             className="paint-sections"
-            role="group"
+            role="tablist"
             aria-label="Customize island"
           >
             {sections.map(([title, Icon], i) => (
               <button
                 key={title}
-                aria-pressed={section === i}
+                role="tab"
+                id={`paint-${i}`}
+                aria-selected={section === i}
+                aria-controls="paint-options"
+                tabIndex={section === i ? 0 : -1}
+                onKeyDown={(event) => {
+                  const count = sections.length;
+                  const next = new Map([
+                    ["ArrowLeft", (i + count - 1) % count],
+                    ["ArrowRight", (i + 1) % count],
+                    ["ArrowDown", (i + 5) % count],
+                    ["ArrowUp", (i + count - 5) % count],
+                    ["Home", 0],
+                    ["End", count - 1],
+                  ]).get(event.key);
+                  if (next === undefined) return;
+                  event.preventDefault();
+                  setSection(next);
+                  document.getElementById(`paint-${next}`)?.focus();
+                }}
                 onClick={() => setSection(i)}
               >
                 <Icon size={18} />
@@ -509,7 +626,12 @@ export function World({
               </button>
             ))}
           </div>
-          <div className="paint-panel">
+          <div
+            className="paint-panel"
+            role="tabpanel"
+            id="paint-options"
+            aria-labelledby={`paint-${section}`}
+          >
             {sections[section][2].map(([key, label, choices]) => (
               <div
                 className="swatches"
