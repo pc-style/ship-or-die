@@ -112,6 +112,7 @@ export default defineSchema({
     .index("by_key", ["key"])
     .index("by_expiry", ["expires"]),
   launchBoard: defineTable({ checked: v.number(), snapshot: v.string() }),
+  accountDeletions: defineTable({ user: v.number() }).index("by_user", ["user"]),
   links: defineTable({
     user: v.number(),
     login: v.string(),

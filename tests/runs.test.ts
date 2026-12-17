@@ -25,7 +25,7 @@ const proof = {
 };
 
 async function lobby(mode: "race" | "survival" = "race") {
-  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
   vi.setSystemTime(1500);
   vi.stubEnv("SERVER_KEY", serverKey);
   const db = convexTest(schema, modules);
@@ -95,6 +95,7 @@ it("blocks pending and accepted connections in both directions until explicitly 
     session: sessions[2]!,
     action: "delete",
   });
+  await db.finishAllScheduledFunctions(() => vi.runAllTimers());
   expect((await list(1))?.blocked).toEqual([{ id: 2, login: "" }]);
   sessions[2] = await connect(2, "new-account");
   await expect(change(2, "request")).rejects.toThrow(/unavailable/);
@@ -105,6 +106,7 @@ it("deletes only the signed OAuth account and rejects its old cookie after rejoi
 }) => {
   const { db, args } = await lobby();
   vi.stubEnv("VERCEL", "1");
+  vi.stubEnv("GITHUB_CLIENT_ID", "");
   const connect = () =>
     db.mutation(api.runs.connect, {
       serverKey,
@@ -188,9 +190,13 @@ it("deletes only the signed OAuth account and rejects its old cookie after rejoi
       body: JSON.stringify({ action: "delete", actor }),
     });
   const oauth = await cookie("oauth");
+  const gist = await cookie("gist");
+  const me = async (cookie: string) =>
+    (await fetch(`${root}/api/runs/me`, { headers: { cookie } })).json();
   expect((await remove(oauth + "tampered")).status).toBe(401);
   expect((await remove(await cookie("legacy"))).status).toBe(401);
-  expect((await remove(await cookie("gist"))).status).toBe(403);
+  expect((await remove(gist)).status).toBe(401);
+  expect(await me(gist)).toMatchObject({ user: null, account: null });
   expect((await remove(oauth, 2)).status).toBe(400);
   await expect(
     db.mutation(api.runs.settings, {
@@ -203,6 +209,23 @@ it("deletes only the signed OAuth account and rejects its old cookie after rejoi
   const success = await remove(oauth);
   expect(success.status).toBe(200);
   expect(success.headers.get("set-cookie")).toContain("github=;");
+  expect(await me(oauth)).toMatchObject({ user: null, account: null });
+  expect(await me(gist)).toMatchObject({ user: null, account: null });
+  await expect(connect()).rejects.toThrow(/in progress/);
+  await db.finishAllScheduledFunctions(() => vi.advanceTimersByTime(1));
+  expect(await me(gist)).toMatchObject({
+    user: host,
+    account: { linked: false },
+  });
+  vi.stubEnv("APP_ORIGIN", "https://example.test");
+  vi.stubEnv("GITHUB_CLIENT_ID", "client");
+  vi.stubEnv("GITHUB_CLIENT_SECRET", "secret");
+  expect(await me(gist)).toMatchObject({ user: null, account: null });
+  for (const route of ["challenge", "verify"]) {
+    expect(
+      (await fetch(`${root}/api/runs/${route}`, { method: "POST" })).status,
+    ).toBe(403);
+  }
   expect(await db.query(api.runs.get, args)).toMatchObject({
     players: [player],
     events: [proof],
@@ -218,6 +241,18 @@ it("deletes only the signed OAuth account and rejects its old cookie after rejoi
   ).toBeNull();
   expect(await connect()).not.toBe(session);
   expect((await remove(oauth)).status).toBe(401);
+  for (const stale of [session, null]) {
+    const actor = { serverKey, user: 1, session: stale };
+    await expect(db.query(api.runs.account, actor)).rejects.toThrow(
+      /disconnected/,
+    );
+    await expect(
+      db.mutation(api.runs.start, { ...args, ...actor }),
+    ).rejects.toThrow(/disconnected/);
+    await expect(
+      db.mutation(api.runs.record, { ...args, ...actor, proof }),
+    ).rejects.toThrow(/disconnected/);
+  }
   await expect(
     db.mutation(api.runs.settings, {
       serverKey,
@@ -226,6 +261,51 @@ it("deletes only the signed OAuth account and rejects its old cookie after rejoi
       action: "delete",
     }),
   ).rejects.toThrow();
+});
+
+it("purges multiple pages of runs, credits and references before unlocking sign-in", async () => {
+  const { db } = await lobby();
+  const session = await db.mutation(api.runs.connect, {
+    serverKey,
+    user: 1,
+    login: host.login,
+    grant: "grant",
+  });
+  await db.run(async (ctx) => {
+    const { _id, _creationTime, ...run } = (await ctx.db
+      .query("runs")
+      .unique())!;
+    for (let i = 0; i < 40; i++) {
+      await ctx.db.insert("runs", { ...run, code: String(i) });
+      await ctx.db.insert("links", {
+        user: i + 2,
+        login: `test${i}`,
+        grant: "other",
+        declined: [{ sender: 1, until: 5000 }],
+      });
+    }
+    for (let i = 0; i < 105; i++)
+      await ctx.db.insert("credits", {
+        run: _id,
+        pull: { ...proof, id: i, authorId: 1 },
+      });
+  });
+  await db.mutation(api.runs.settings, {
+    serverKey,
+    user: 1,
+    session,
+    action: "delete",
+  });
+  expect(await db.run((ctx) => ctx.db.get(session))).toBeNull();
+  await db.finishAllScheduledFunctions(() => vi.runAllTimers());
+  await db.run(async (ctx) => {
+    expect(await ctx.db.query("accountDeletions").first()).toBeNull();
+    expect(await ctx.db.query("runs").first()).toBeNull();
+    expect(await ctx.db.query("credits").first()).toBeNull();
+    const links = await ctx.db.query("links").collect();
+    expect(links).toHaveLength(40);
+    expect(links.every((l) => l.declined?.length === 0)).toBe(true);
+  });
 });
 
 it("keeps friend requests private, reciprocal and tied to GitHub IDs", async () => {

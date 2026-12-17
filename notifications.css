@@ -3,7 +3,7 @@
   overflow-wrap: anywhere;
   line-height: 1.5;
 }
-.activity-alerts [role="status"] div {
+.activity-alerts [aria-live] div {
   padding: 3px 0;
   font-weight: 600;
 }

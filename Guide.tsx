@@ -24,7 +24,7 @@ function Leaders() {
           Standings unavailable. <a href="/leaderboard">Retry</a>
         </p>
       ) : !rows ? (
-        <p role="status">Loading standings…</p>
+        <p aria-live="polite">Loading standings…</p>
       ) : !rows.length ? (
         <p>
           No recent islands yet. <a href="/island">Check yours</a>

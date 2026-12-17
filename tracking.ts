@@ -322,6 +322,7 @@ async function syncAccount(db: ConvexHttpClient, serverKey: string, job: Job) {
     previous,
     failed,
   });
+  return !failed;
 }
 // Watching an island must never use the friend's grant or change their run sync status.
 async function syncOcean(db: ConvexHttpClient, serverKey: string, job: Job) {
@@ -349,7 +350,7 @@ async function syncOcean(db: ConvexHttpClient, serverKey: string, job: Job) {
       linkId: job._id,
       checked: now,
     });
-    return;
+    return false;
   }
   await db.mutation(api.runs.updateShips, {
     serverKey,
@@ -359,17 +360,19 @@ async function syncOcean(db: ConvexHttpClient, serverKey: string, job: Job) {
       .sort((a, b) => b.mergedAt - a.mergedAt || b.id - a.id)
       .slice(0, 5),
   });
+  return true;
 }
 export function tracker(db: ConvexHttpClient, serverKey: string) {
-  const active = new Map<number, Promise<void>>();
+  const active = new Map<number, ReturnType<typeof syncAccount>>();
   return async (user?: number) => {
     const jobs = await db.query(api.runs.tracking, {
       serverKey,
       now: Date.now(),
       user,
     });
-    for (let i = 0; i < jobs.length; i += 8)
-      await Promise.all(
+    let successful = 0;
+    for (let i = 0; i < jobs.length; i += 8) {
+      const results = await Promise.all(
         jobs.slice(i, i + 8).map((job) => {
           if (job.runs.length && !active.has(job.user))
             active.set(
@@ -379,11 +382,15 @@ export function tracker(db: ConvexHttpClient, serverKey: string) {
               ),
             );
           return Promise.all([
-            active.get(job.user),
+            job.runs.length ? active.get(job.user) : undefined,
             job.watched && syncOcean(db, serverKey, job),
           ]);
         }),
       );
-    return jobs.length;
+      successful += results.filter(
+        ([account, ocean]) => account || ocean,
+      ).length;
+    }
+    return { active: jobs.length, successful };
   };
 }

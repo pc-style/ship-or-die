@@ -159,7 +159,7 @@ function Alerts(props: Props & { source: string; storageKey: string }) {
   if (expired) return null;
   return (
     <div className="activity-alerts">
-      <div role="status">
+      <div aria-live="polite">
         {notices.map((n) => (
           <div key={n.id}>{n.text}</div>
         ))}
@@ -171,7 +171,7 @@ function Alerts(props: Props & { source: string; storageKey: string }) {
         </button>
       )}
       {supported && (
-        <small role="status">
+        <small aria-live="polite">
           {error || (enabled ? "While this page is open" : "")}
         </small>
       )}

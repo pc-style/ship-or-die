@@ -78,8 +78,8 @@ export function runApi(db: ConvexHttpClient, serverKey: string) {
         `Bearer ${await syncSignature(serverKey, timestamp)}`
     )
       return res.sendStatus(403);
-    await sync();
-    res.sendStatus(204);
+    const { active, successful } = await sync();
+    res.sendStatus(active && !successful ? 503 : 204);
   });
   if (configured() && !process.env.VERCEL) {
     const poll = () =>
@@ -139,12 +139,11 @@ export function runApi(db: ConvexHttpClient, serverKey: string) {
     const cookie = req.signedCookies.github;
     if (
       user &&
-      cookie.oauth &&
-      (!cookie.session ||
+      ((cookie.oauth ? !cookie.session : configured()) ||
         !(await db.query(api.runs.sessionValid, {
           serverKey,
           user: user.id,
-          session: cookie.session,
+          session: cookie.session ?? null,
         })))
     ) {
       delete req.signedCookies.github;
@@ -155,7 +154,11 @@ export function runApi(db: ConvexHttpClient, serverKey: string) {
   router.get("/me", async (req, res) => {
     const user = identity(req);
     const account = user
-      ? await db.query(api.runs.account, { user: user.id, serverKey })
+      ? await db.query(api.runs.account, {
+          user: user.id,
+          serverKey,
+          session: req.signedCookies.github.session ?? null,
+        })
       : null;
     res.json({
       user,
@@ -281,7 +284,7 @@ export function runApi(db: ConvexHttpClient, serverKey: string) {
       });
       return res.json({});
     }
-    if (action === "sync") return res.json({ active: await sync(user.id) });
+    if (action === "sync") return res.json(await sync(user.id));
     if (!["enable", "disable", "disconnect", "delete"].includes(action))
       return res.status(400).json({ error: "Unknown action." });
     await db.mutation(api.runs.settings, {
@@ -297,11 +300,13 @@ export function runApi(db: ConvexHttpClient, serverKey: string) {
     res.json({});
   });
   router.post("/challenge", proofLimit, (_req, res) => {
+    if (configured()) return res.sendStatus(403);
     const nonce = randomBytes(32).toString("hex");
     setRunCookie(res, "challenge", { nonce }, 600000);
     res.json({ challenge: challenge(nonce) });
   });
   router.post("/verify", proofLimit, async (req, res) => {
+    if (configured()) return res.sendStatus(403);
     const proof = req.signedCookies.challenge;
     if (!proof?.nonce || proof.expires <= Date.now())
       return res
@@ -312,6 +317,14 @@ export function runApi(db: ConvexHttpClient, serverKey: string) {
       challenge(proof.nonce),
     );
     res.clearCookie("challenge", { path: "/api/runs" });
+    if (
+      !(await db.query(api.runs.sessionValid, {
+        user: user.id,
+        serverKey,
+        session: null,
+      }))
+    )
+      return res.status(403).json({ error: "Sign in with GitHub instead." });
     res.json({ user: signIn(res, user) });
   });
   router.post("/logout", (_req, res) =>
@@ -328,7 +341,7 @@ export function runApi(db: ConvexHttpClient, serverKey: string) {
     const code = await db.mutation(api.runs.create, {
       serverKey,
       host,
-      session: req.signedCookies.github.session,
+      session: req.signedCookies.github.session ?? null,
       ...data.data,
     });
     res.json({ code });
@@ -393,13 +406,14 @@ export function runApi(db: ConvexHttpClient, serverKey: string) {
     const player = identity(req);
     if (!player)
       return res.status(401).json({ error: "Sign in or join this run first." });
-    const args = { serverKey, code, user: player.id };
+    const session = req.signedCookies.github.session ?? null;
+    const args = { serverKey, code, user: player.id, session };
     if (action === "join")
       await db.mutation(api.runs.join, {
         serverKey,
         code,
         player,
-        session: req.signedCookies.github.session,
+        session,
       });
     else if (action === "start") await db.mutation(api.runs.start, args);
     else if (action === "post") {
