@@ -7,6 +7,7 @@ import {
 } from "react";
 import {
   Clipboard,
+  ChevronRight,
   Plus,
   Share,
   UserPlus,
@@ -289,8 +290,127 @@ async function signOut() {
   accounts.postMessage("changed");
 }
 
+type RunList = FunctionReturnType<typeof api.runs.mine>;
+
+function MyRuns({ user }: { user: Player }) {
+  const [data, setData] = useState<RunList>();
+  const [failed, setFailed] = useState(false);
+  const [revision, refresh] = useState(0);
+  useEffect(() => {
+    const stream = new EventSource("/api/runs/mine/live");
+    stream.onmessage = (e) => {
+      const next = JSON.parse(e.data);
+      if (next.user !== user.id) return location.reload();
+      setData(next);
+      setFailed(false);
+    };
+    stream.addEventListener("renew", () => {
+      stream.close();
+      refresh((n) => n + 1);
+    });
+    stream.onerror = () => {
+      setData(undefined);
+      setFailed(true);
+    };
+    return () => stream.close();
+  }, [revision, user.id]);
+  if (failed)
+    return (
+      <p role="alert">
+        Couldn’t load your runs. <a href="/runs">Reload</a>
+      </p>
+    );
+  if (!data) return <p aria-live="polite">Loading runs…</p>;
+  if (!data.runs.length)
+    return <p>Start a run or join one using a friend’s invite link.</p>;
+  const groups = [
+    ["Active", data.runs.filter((r) => r.score && !r.score.finished)],
+    ["Waiting", data.runs.filter((r) => !r.score)],
+    ["Completed", data.runs.filter((r) => r.score?.finished)],
+  ] as const;
+  return groups.map(
+    ([title, runs]) =>
+      runs.length > 0 && (
+        <div className="run-group" key={title}>
+          <h2>{title}</h2>
+          {runs.map(
+            (
+              { code, name, mode, days, count, capacity, score, host },
+              index,
+            ) => {
+              const href = `/runs/${code}`;
+              const minutes = score
+                ? Math.max(1, Math.ceil((score.end - data.now) / 60000))
+                : 0;
+              const left =
+                minutes >= 1440
+                  ? `${Math.floor(minutes / 1440)}d ${Math.floor(minutes / 60) % 24}h`
+                  : minutes >= 60
+                    ? `${Math.floor(minutes / 60)}h ${minutes % 60}m`
+                    : `${minutes}m`;
+              const result = !score
+                ? `${count}/${capacity} joined · @${host} hosts`
+                : score.finished
+                  ? score.winners.length === 1
+                    ? `@${score.winners[0]} won`
+                    : `Draw: ${score.winners.map((w) => "@" + w).join(", ")}`
+                  : score.closing
+                    ? "Checking merges"
+                    : `${left} left`;
+              const invite = !score && count < capacity;
+              return (
+                <div
+                  className="run-item"
+                  key={code}
+                  style={{ animationDelay: `${Math.min(index, 5) * 40}ms` }}
+                >
+                  <a href={href}>
+                    <img
+                      src={`/island-${score?.stage ?? 0}.png`}
+                      alt=""
+                      width="92"
+                      height="44"
+                    />
+                    <span>
+                      <strong>{name}</strong>
+                      <span className="run-detail">
+                        {mode === "race" ? "Race" : "Survival"} · {days} days ·{" "}
+                        {result}
+                      </span>
+                    </span>
+                    {score && (
+                      <span
+                        className="run-place"
+                        key={`${score.rank}:${score.prs}`}
+                      >
+                        #{score.rank} of {count}
+                        <span className="run-detail">
+                          {score.outOn
+                            ? `Out day ${score.outOn}`
+                            : `${score.prs} PR${score.prs === 1 ? "" : "s"}`}
+                        </span>
+                      </span>
+                    )}
+                    {!invite && <ChevronRight size={17} aria-hidden />}
+                  </a>
+                  {invite && (
+                    <Copy
+                      label="Copy invite"
+                      text={new URL(href, location.origin).href}
+                    />
+                  )}
+                </div>
+              );
+            },
+          )}
+        </div>
+      ),
+  );
+}
+
 function Setup() {
-  const [user, setUser] = useState<Player | null>(null);
+  const [user, setUser] = useState<Player | null>();
+  const [creating, setCreating] = useState(false);
   const [mode, setMode] = useState<"race" | "survival">("race");
   const { act, error, busy } = useAction();
   useEffect(() => {
@@ -298,14 +418,20 @@ function Setup() {
     if (saved && (loginResult === "ok" || loginResult === "failed")) {
       const draft = JSON.parse(saved);
       const form = document.querySelector<HTMLFormElement>("#setup")!;
+      setCreating(
+        draft.survival ||
+          [...new FormData(form)].some(([key, value]) => draft[key] !== value),
+      );
       for (const field of ["name", "capacity", "days", "minimum"])
         (form.elements.namedItem(field) as HTMLInputElement).value =
           draft[field];
       if (draft.survival) setMode("survival");
     }
     sessionStorage.removeItem("setup");
-    const refresh = () =>
+    const refresh = () => {
+      setUser(undefined);
       void act(async () => setUser((await request("runs/me")).user));
+    };
     refresh();
     accounts.addEventListener("message", refresh);
     return () => accounts.removeEventListener("message", refresh);
@@ -341,8 +467,40 @@ function Setup() {
           </button>
         )}
       </Header>
-      <main className="setup">
+      {user === undefined && (
+        <main>
+          {error ? (
+            <p role="alert">
+              {error} <a href="/runs">Reload</a>
+            </p>
+          ) : (
+            "Loading…"
+          )}
+        </main>
+      )}
+      {user && !creating && (
+        <main className="my-runs">
+          <div className="run-heading">
+            <h1>My runs</h1>
+            <button className="post" onClick={() => setCreating(true)}>
+              <Plus size={16} />
+              New run
+            </button>
+          </div>
+          {error && <p role="alert">{error}</p>}
+          <MyRuns key={user.id} user={user} />
+        </main>
+      )}
+      <main
+        className="setup"
+        hidden={user === undefined || (!!user && !creating)}
+      >
         <form id="setup" onSubmit={submit}>
+          {user && (
+            <button type="button" onClick={() => setCreating(false)}>
+              ← My runs
+            </button>
+          )}
           <h1>New run</h1>
           {loginResult === "failed" && (
             <p role="alert">GitHub sign-in didn’t finish. Try again.</p>
@@ -350,7 +508,7 @@ function Setup() {
           <p>
             {user
               ? `Scoring as @${user.login}. Invite a friend, then start the clock.`
-              : "Sign in with GitHub to compete with real merged PRs."}
+              : "Sign in with GitHub to see your runs or start a new one."}
           </p>
           <label>
             Run name
@@ -408,7 +566,7 @@ function Setup() {
         </form>
         <footer>
           {!user ? (
-            <Connect onLogin={setUser} />
+            user === null && <Connect onLogin={setUser} />
           ) : (
             <button form="setup" className="post" disabled={busy}>
               Create GitHub run
@@ -497,7 +655,7 @@ export function MyIsland({ preview }: { preview?: string }) {
     <div className="contest personal">
       <div className="horizon">
         <Header>
-          <a href="/runs">New run</a>
+          <a href="/runs">Compete</a>
           <a href="/solo">Solo island</a>
         </Header>
         <img className="home-art" src="/island-0.png" alt="A living island" />
@@ -750,7 +908,7 @@ function Board({
       <title>{`${run.name} · Ship or Die`}</title>
       <div className="sea">
         <Header>
-          <a href="/runs">New run</a>
+          <a href="/runs">My runs</a>
           {lobby && !full && host ? (
             <Invite name={run.name} url={url} />
           ) : (
@@ -930,7 +1088,7 @@ function Board({
                     <Island row={r} />
                   </div>
                 </div>
-                <div className="score">
+                <div className="score" key={r.prs}>
                   {r.prs}
                   <span>merged PRs</span>
                 </div>
@@ -952,7 +1110,11 @@ function Board({
                 <tr key={r.id}>
                   <td>{lobby ? "–" : r.rank}</td>
                   <td>{name(r)}</td>
-                  <td>{r.prs}</td>
+                  <td>
+                    <span className="merge-count" key={r.prs}>
+                      {r.prs}
+                    </span>
+                  </td>
                   <td>
                     {r.active}
                     <span className="days" aria-hidden="true">
@@ -1137,7 +1299,7 @@ function Live() {
           {data
             ? "This invite is invalid or no longer available."
             : "Loading islands…"}{" "}
-          <a href="/runs">New run</a>
+          <a href="/runs">My runs</a>
         </main>
       )}
     </>

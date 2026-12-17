@@ -532,7 +532,7 @@ export function Startups({ id }: { id?: string }) {
             </a>
             <section>
               <a href="/solo">Track project</a>
-              <a href="/runs">New run</a>
+              <a href="/runs">Compete</a>
               <a className="post" href="/island">
                 {user ? "My island" : "Sign in"}
               </a>

@@ -8,6 +8,7 @@ crons.interval(
   internal.profiles.cleanup,
 );
 crons.interval("Verify active runs", { minutes: 1 }, internal.sync.poll);
+crons.interval("Index existing runs", { minutes: 10 }, internal.runs.indexRuns);
 crons.interval(
   "Judge startup releases",
   { minutes: 30 },

@@ -6,7 +6,7 @@ import cookies from "cookie-parser";
 import { once } from "node:events";
 import { runApi } from "../runApi";
 import { afterEach, expect, it, vi } from "vitest";
-import { api } from "../convex/_generated/api";
+import { api, internal } from "../convex/_generated/api";
 import schema from "../convex/schema";
 import { period } from "../standings";
 
@@ -44,6 +44,62 @@ async function lobby(mode: "race" | "survival" = "race") {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllEnvs();
+});
+
+it("lists hosted and joined runs across migration, settlement and ties without leaking other invites", async () => {
+  const { db, args } = await lobby();
+  const mine = async (user: number) =>
+    (await db.query(api.runs.mine, { serverKey, user, session: null })).runs;
+  await db.run(async (ctx) => {
+    const legacy = {
+      name: "Before",
+      players: [player],
+      start: null,
+      mode: "survival" as const,
+      days: 7 as const,
+      minimum: 0,
+      capacity: 8 as const,
+      offset: 0,
+    };
+    await ctx.db.insert("runs", { ...legacy, code: "before", practice: false });
+    await ctx.db.insert("runs", {
+      ...legacy,
+      code: "practice",
+      practice: true,
+    });
+  });
+  expect(await mine(1)).toMatchObject([{ code: args.code, score: null }]);
+  expect(await mine(2)).toMatchObject([{ code: "before", score: null }]);
+  await db.mutation(api.runs.join, { ...args, code: "before", player: host });
+  await db.mutation(internal.runs.indexRuns, {});
+  await db.mutation(internal.runs.indexRuns, {});
+  await db.mutation(api.runs.join, { ...args, player });
+  await db.mutation(api.runs.join, { ...args, player });
+  expect(await mine(3)).toEqual([]);
+  expect(await mine(1)).toHaveLength(2);
+  expect(await mine(2)).toHaveLength(2);
+  await db.mutation(api.runs.start, { ...args, user: 1 });
+  const score = async (user: number) =>
+    (await mine(user)).find((r) => r.code === args.code)?.score;
+  expect(await score(2)).toMatchObject({
+    rank: 1,
+    winners: ["friend", "host"],
+  });
+  vi.setSystemTime(3000);
+  await db.mutation(api.runs.record, { ...args, user: 2, proof });
+  expect(await score(1)).toMatchObject({ rank: 2, prs: 0 });
+  vi.setSystemTime(2000 + 7 * period);
+  expect(await score(2)).toMatchObject({
+    finished: false,
+    closing: Date.now(),
+  });
+  vi.setSystemTime(Date.now() + 600000);
+  expect(await score(2)).toMatchObject({
+    rank: 1,
+    prs: 1,
+    finished: true,
+    winners: ["friend"],
+  });
 });
 
 it("blocks pending and accepted connections in both directions until explicitly unblocked", async () => {
@@ -191,6 +247,7 @@ it("deletes only the signed OAuth account and rejects its old cookie after rejoi
     });
   const oauth = await cookie("oauth");
   const gist = await cookie("gist");
+  expect((await fetch(`${root}/api/runs/mine/live`)).status).toBe(401);
   const me = async (cookie: string) =>
     (await fetch(`${root}/api/runs/me`, { headers: { cookie } })).json();
   expect((await remove(oauth + "tampered")).status).toBe(401);
@@ -213,6 +270,17 @@ it("deletes only the signed OAuth account and rejects its old cookie after rejoi
   expect(await me(gist)).toMatchObject({ user: null, account: null });
   await expect(connect()).rejects.toThrow(/in progress/);
   await db.finishAllScheduledFunctions(() => vi.advanceTimersByTime(1));
+  await expect(
+    db.query(api.runs.mine, { serverKey, user: 1, session }),
+  ).rejects.toThrow(/disconnected/);
+  expect(
+    await db.run((ctx) =>
+      ctx.db
+        .query("runMembers")
+        .withIndex("by_user_run", (q) => q.eq("user", 1))
+        .collect(),
+    ),
+  ).toEqual([]);
   expect(await me(gist)).toMatchObject({
     user: host,
     account: { linked: false },
