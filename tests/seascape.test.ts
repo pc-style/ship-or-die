@@ -38,6 +38,14 @@ it("hides a villager walking behind a house", () => {
   expect(villager).not.toContain(pixel(231, 137));
 });
 
+it("keeps a villager visible over the grass beside a house", () => {
+  const pixel = frame(
+    { seed: 16, growth: 90, buildings: [0, 1, 2, 3, 4, 5, 6, 7] },
+    46.7,
+  );
+  expect(pixel(181, 144)).toBe("#317c9f");
+});
+
 it("hides a villager walking behind the statue in the water", () => {
   const pixel = frame(
     {

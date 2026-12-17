@@ -789,7 +789,6 @@ export function seascape(
       ink = "#422f32",
       w = i === 1 ? 15 : 10,
       h = i === 1 ? 18 : 12;
-    oval(3, 0, w + 5, 4, "#47783c");
     if (i === 2) {
       for (let j = 0; j < 38; j++) {
         let w = 8 - f(j / 10);
@@ -1126,6 +1125,8 @@ export function seascape(
     const layered: [number, () => void][] = [];
     for (const i of village.buildings) {
       const [x, y] = position(i, village);
+      // Grass lies under everyone, even when the house is in front.
+      oval(x + 3, y, i === 1 ? 20 : 15, 4, "#47783c");
       layered.push([y, () => house(x, y, i, p, color, decor)]);
     }
     for (let j = 0; j < Math.min(6, d / 9); j++) {
