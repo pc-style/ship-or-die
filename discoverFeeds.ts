@@ -212,6 +212,9 @@ export type Audit = {
   notes: string[];
 };
 
+function feedTitle(block: string) {
+  return (raw(block, "title") ?? "").replace(/<[^<>]*>|[<>]/g, " ").trim();
+}
 function raw(block: string, name: string) {
   return new RegExp(`<${name}\\b[^>]*>([\\s\\S]*?)</${name}>`)
     .exec(block)?.[1]
@@ -264,7 +267,7 @@ export function evaluate(
     );
     if (!(at > now - 12 * week && at <= now)) continue;
     recent++;
-    const name = raw(b, "title")?.replace(/<[^>]+>/g, "") ?? "";
+    const name = feedTitle(b);
     const body =
       raw(b, "content:encoded") ??
       raw(b, "content") ??
@@ -294,11 +297,7 @@ export function evaluate(
   const truncated = window.filter((i) =>
     /(\.\.\.|…)$/.test(i.excerpt ?? ""),
   ).length;
-  const title =
-    raw(xml.replace(/<(item|entry)\b[\s\S]*?<\/\1>/g, ""), "title")?.replace(
-      /<[^>]+>/g,
-      "",
-    ) ?? "";
+  const title = feedTitle(xml.replace(/<(item|entry)\b[\s\S]*?<\/\1>/g, " "));
   const channel =
     /change\s?log|release|what.?s.?new|product.?update|updates/i.test(
       `${new URL(url).pathname} ${title}`,

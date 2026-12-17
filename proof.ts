@@ -1,5 +1,6 @@
 import { createStep, createWorkflow } from "@mastra/core/workflows";
 import { z } from "zod";
+import { publicGitHub } from "./githubPublic.ts";
 
 export const repository = z
   .string()
@@ -23,18 +24,6 @@ const reference = request.extend({ sha: z.string() });
 const receipt = z.object({ url: z.string(), title: z.string() });
 const failure = z.object({ error: z.string() });
 
-async function github(path: string) {
-  const token = process.env.GITHUB_PUBLIC_READ_TOKEN;
-  return fetch(`https://api.github.com/${path}`, {
-    headers: {
-      "User-Agent": "Ship-or-Die",
-      Accept: "application/vnd.github+json",
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
-    signal: AbortSignal.timeout(8000),
-    redirect: "follow",
-  });
-}
 function unavailable(response: Response) {
   if (
     response.status === 429 ||
@@ -44,7 +33,9 @@ function unavailable(response: Response) {
   return "GitHub is unavailable. Try again later.";
 }
 export async function resolveRepo(repo: string, id?: number) {
-  const response = await github(id ? `repositories/${id}` : `repos/${repo}`);
+  const response = id
+    ? await publicGitHub("repositories", id)
+    : await publicGitHub("repos", ...repository.parse(repo).split("/"));
   if (!response.ok)
     return {
       error:
@@ -81,7 +72,12 @@ const verify = createStep({
   inputSchema: reference,
   outputSchema: receipt,
   execute: async ({ inputData: { repo, sha, since }, bail }) => {
-    const response = await github(`repos/${repo}/commits/${sha}`);
+    const response = await publicGitHub(
+      "repos",
+      ...repo.split("/"),
+      "commits",
+      sha,
+    );
     if (!response.ok)
       return bail({
         error: [404, 422].includes(response.status)

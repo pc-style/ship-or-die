@@ -1,4 +1,5 @@
 import { Router, type Request, type Response } from "express";
+import { rateLimit } from "express-rate-limit";
 import { createHash, randomBytes } from "node:crypto";
 import { ConvexClient, type ConvexHttpClient } from "convex/browser";
 import { z } from "zod";
@@ -21,28 +22,25 @@ const rules = z.strictObject({
   minimum: z.int().min(0).max(100000),
   mode: z.enum(["survival", "race"]),
 });
-function options(req: Request, maxAge: number) {
-  return {
-    path: "/api/runs",
-    signed: true,
-    httpOnly: true,
-    sameSite: "lax" as const,
-    secure: req.secure || req.get("x-forwarded-proto") === "https",
-    maxAge,
-  };
-}
+const cookieOptions = {
+  path: "/api/runs",
+  signed: true,
+  httpOnly: true,
+  sameSite: "lax",
+  secure: true,
+} as const;
 function identity(req: Request): Player | null {
   const session = req.signedCookies.github;
   return session && session.expires > Date.now() && session.kind === "github"
     ? session.player
     : null;
 }
-function signIn(req: Request, res: Response, player: Player, oauth = false) {
+function signIn(res: Response, player: Player, oauth = false) {
   const ttl = 30 * 86400000;
   res.cookie(
     "github",
     { kind: "github", player, oauth, expires: Date.now() + ttl },
-    options(req, ttl),
+    { ...cookieOptions, maxAge: ttl },
   );
   return player;
 }
@@ -50,6 +48,13 @@ const challenge = (nonce: string) =>
   `ship-or-die:${createHash("sha256").update(nonce).digest("hex")}`;
 export function runApi(db: ConvexHttpClient, serverKey: string) {
   const router = Router();
+  const proofLimit = rateLimit({
+    windowMs: 60_000,
+    limit: 30,
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+    message: { error: "Too many GitHub checks. Try again in a minute." },
+  });
   const sync = tracker(db, serverKey);
   router.post("/sync", async (req, res) => {
     const timestamp = req.body?.timestamp;
@@ -71,7 +76,7 @@ export function runApi(db: ConvexHttpClient, serverKey: string) {
     poll();
     setInterval(poll, 20000).unref();
   }
-  router.get("/github", (req, res) => {
+  router.get("/github", proofLimit, (req, res) => {
     if (!configured())
       return res.status(503).send("GitHub sign-in is not configured.");
     const { state, verifier, url } = authorization();
@@ -85,11 +90,11 @@ export function runApi(db: ConvexHttpClient, serverKey: string) {
     res.cookie(
       "oauth",
       { state, verifier, back, expires: Date.now() + 600000 },
-      options(req, 600000),
+      { ...cookieOptions, maxAge: 600000 },
     );
     res.redirect(url);
   });
-  router.get("/github/callback", async (req, res) => {
+  router.get("/github/callback", proofLimit, async (req, res) => {
     const session = req.signedCookies.oauth;
     res.set("Referrer-Policy", "no-referrer");
     res.clearCookie("oauth", { path: "/api/runs" });
@@ -114,7 +119,7 @@ export function runApi(db: ConvexHttpClient, serverKey: string) {
         grant,
         serverKey,
       });
-      signIn(req, res, player, true);
+      signIn(res, player, true);
       res.redirect(session.back + "?login=ok");
     } catch {
       res.redirect(failed);
@@ -243,17 +248,17 @@ export function runApi(db: ConvexHttpClient, serverKey: string) {
     await db.mutation(api.runs.settings, { user: user.id, action, serverKey });
     res.json({});
   });
-  router.post("/challenge", (req, res) => {
+  router.post("/challenge", proofLimit, (_req, res) => {
     const nonce = randomBytes(32).toString("hex");
     const ttl = 600000;
     res.cookie(
       "challenge",
       { nonce, expires: Date.now() + ttl },
-      options(req, ttl),
+      { ...cookieOptions, maxAge: ttl },
     );
     res.json({ challenge: challenge(nonce) });
   });
-  router.post("/verify", async (req, res) => {
+  router.post("/verify", proofLimit, async (req, res) => {
     const proof = req.signedCookies.challenge;
     if (!proof?.nonce || proof.expires <= Date.now())
       return res
@@ -264,7 +269,7 @@ export function runApi(db: ConvexHttpClient, serverKey: string) {
       challenge(proof.nonce),
     );
     res.clearCookie("challenge", { path: "/api/runs" });
-    res.json({ user: signIn(req, res, user) });
+    res.json({ user: signIn(res, user) });
   });
   router.post("/logout", (_req, res) =>
     res.clearCookie("github", { path: "/api/runs" }).json({}),
@@ -333,7 +338,7 @@ export function runApi(db: ConvexHttpClient, serverKey: string) {
       void live.close();
     });
   });
-  router.post("/:code/:action", async (req, res) => {
+  router.post("/:code/:action", proofLimit, async (req, res) => {
     const { code, action } = req.params;
     const run = await db.query(api.runs.get, { serverKey, code });
     if (!run) return res.status(404).json({ error: "Run not found." });

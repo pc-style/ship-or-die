@@ -47,6 +47,7 @@ it("proves the gist owner from GitHub's record, not the link, with the read toke
   );
   const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
   expect(url).toBe("https://api.github.com/gists/abc123");
+  expect(init.redirect).toBe("error");
   expect(init.headers).toHaveProperty("Authorization", "Bearer public-read");
 });
 
