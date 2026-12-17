@@ -22,13 +22,25 @@ const rules = z.strictObject({
   minimum: z.int().min(0).max(100000),
   mode: z.enum(["survival", "race"]),
 });
-const cookieOptions = {
-  path: "/api/runs",
-  signed: true,
-  httpOnly: true,
-  sameSite: "lax",
-  secure: true,
-} as const;
+function setRunCookie(
+  res: Response,
+  name: "github" | "oauth" | "challenge",
+  data: Record<string, unknown>,
+  maxAge: number,
+) {
+  res.cookie(
+    name,
+    { ...data, expires: Date.now() + maxAge },
+    {
+      path: "/api/runs",
+      signed: true,
+      httpOnly: true,
+      sameSite: "lax",
+      secure: true,
+      maxAge,
+    },
+  );
+}
 function identity(req: Request): Player | null {
   const session = req.signedCookies.github;
   return session && session.expires > Date.now() && session.kind === "github"
@@ -36,12 +48,7 @@ function identity(req: Request): Player | null {
     : null;
 }
 function signIn(res: Response, player: Player, oauth = false) {
-  const ttl = 30 * 86400000;
-  res.cookie(
-    "github",
-    { kind: "github", player, oauth, expires: Date.now() + ttl },
-    { ...cookieOptions, maxAge: ttl },
-  );
+  setRunCookie(res, "github", { kind: "github", player, oauth }, 30 * 86400000);
   return player;
 }
 const challenge = (nonce: string) =>
@@ -87,11 +94,7 @@ export function runApi(db: ConvexHttpClient, serverKey: string) {
       )
         ? req.query.back
         : "/island";
-    res.cookie(
-      "oauth",
-      { state, verifier, back, expires: Date.now() + 600000 },
-      { ...cookieOptions, maxAge: 600000 },
-    );
+    setRunCookie(res, "oauth", { state, verifier, back }, 600000);
     res.redirect(url);
   });
   router.get("/github/callback", proofLimit, async (req, res) => {
@@ -250,12 +253,7 @@ export function runApi(db: ConvexHttpClient, serverKey: string) {
   });
   router.post("/challenge", proofLimit, (_req, res) => {
     const nonce = randomBytes(32).toString("hex");
-    const ttl = 600000;
-    res.cookie(
-      "challenge",
-      { nonce, expires: Date.now() + ttl },
-      { ...cookieOptions, maxAge: ttl },
-    );
+    setRunCookie(res, "challenge", { nonce }, 600000);
     res.json({ challenge: challenge(nonce) });
   });
   router.post("/verify", proofLimit, async (req, res) => {
