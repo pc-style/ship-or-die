@@ -46,6 +46,40 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
+it("pages through older hosted runs without losing or repeating memberships", async () => {
+  const { db, args } = await lobby();
+  for (let i = 0; i < 10; i++) {
+    vi.setSystemTime(2000 + i);
+    await db.run((ctx) =>
+      ctx.db.insert("runs", {
+        code: `later${i}`,
+        name: "Week",
+        players: [host],
+        mode: "race",
+        start: null,
+        days: 7,
+        capacity: 2,
+        offset: 0,
+        minimum: 0,
+        practice: false,
+      }),
+    );
+  }
+  await db.mutation(internal.runs.indexRuns, {});
+  const auth = { serverKey, user: 1, session: null };
+  const first = await db.query(api.runs.mine, auth);
+  expect(first.more).toBe(true);
+  expect(first.runs.map((r) => r.code)).toEqual(
+    Array.from({ length: 10 }, (_, i) => `later${9 - i}`),
+  );
+  const last = await db.query(api.runs.mine, {
+    ...auth,
+    before: first.runs[9].created,
+  });
+  expect(last.more).toBe(false);
+  expect(last.runs.map((r) => r.code)).toEqual([args.code]);
+});
+
 it("lists hosted and joined runs across migration, settlement and ties without leaking other invites", async () => {
   const { db, args } = await lobby();
   const mine = async (user: number) =>

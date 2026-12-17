@@ -290,121 +290,177 @@ async function signOut() {
   accounts.postMessage("changed");
 }
 
-type RunList = FunctionReturnType<typeof api.runs.mine>;
+type RunList = FunctionReturnType<typeof api.runs.mine> & { origin?: string };
 
 function MyRuns({ user }: { user: Player }) {
   const [data, setData] = useState<RunList>();
   const [failed, setFailed] = useState(false);
   const [revision, refresh] = useState(0);
+  const before =
+    Number(new URLSearchParams(location.search).get("before")) || undefined;
   useEffect(() => {
-    const stream = new EventSource("/api/runs/mine/live");
+    const stream = new EventSource(
+      "/api/runs/mine/live" + (before ? `?before=${before}` : ""),
+    );
+    let deadline: number | undefined;
+    function renew() {
+      stream.close();
+      refresh((n) => n + 1);
+    }
     stream.onmessage = (e) => {
       const next = JSON.parse(e.data);
       if (next.user !== user.id) return location.reload();
+      clearTimeout(deadline);
+      deadline = window.setTimeout(renew, next.refreshAt - next.now + 100);
       setData(next);
       setFailed(false);
     };
-    stream.addEventListener("renew", () => {
-      stream.close();
-      refresh((n) => n + 1);
-    });
+    stream.addEventListener("renew", renew);
     stream.onerror = () => {
-      setData(undefined);
+      if (stream.readyState === EventSource.CLOSED) setData(undefined);
       setFailed(true);
     };
-    return () => stream.close();
-  }, [revision, user.id]);
-  if (failed)
+    return () => {
+      clearTimeout(deadline);
+      stream.close();
+    };
+  }, [revision, user.id, before]);
+  if (failed && !data)
     return (
       <p role="alert">
         Couldn’t load your runs. <a href="/runs">Reload</a>
       </p>
     );
   if (!data) return <p aria-live="polite">Loading runs…</p>;
-  if (!data.runs.length)
+  if (!data.runs.length && !before && !data.indexing)
     return <p>Start a run or join one using a friend’s invite link.</p>;
   const groups = [
     ["Active", data.runs.filter((r) => r.score && !r.score.finished)],
     ["Waiting", data.runs.filter((r) => !r.score)],
     ["Completed", data.runs.filter((r) => r.score?.finished)],
   ] as const;
-  return groups.map(
-    ([title, runs]) =>
-      runs.length > 0 && (
-        <div className="run-group" key={title}>
-          <h2>{title}</h2>
-          {runs.map(
-            (
-              { code, name, mode, days, count, capacity, score, host },
-              index,
-            ) => {
-              const href = `/runs/${code}`;
-              const minutes = score
-                ? Math.max(1, Math.ceil((score.end - data.now) / 60000))
-                : 0;
-              const left =
-                minutes >= 1440
-                  ? `${Math.floor(minutes / 1440)}d ${Math.floor(minutes / 60) % 24}h`
-                  : minutes >= 60
-                    ? `${Math.floor(minutes / 60)}h ${minutes % 60}m`
-                    : `${minutes}m`;
-              const result = !score
-                ? `${count}/${capacity} joined · @${host} hosts`
-                : score.finished
-                  ? score.winners.length === 1
-                    ? `@${score.winners[0]} won`
-                    : `Draw: ${score.winners.map((w) => "@" + w).join(", ")}`
-                  : score.closing
-                    ? "Checking merges"
-                    : `${left} left`;
-              const invite = !score && count < capacity;
-              return (
-                <div
-                  className="run-item"
-                  key={code}
-                  style={{ animationDelay: `${Math.min(index, 5) * 40}ms` }}
-                >
-                  <a href={href}>
-                    <img
-                      src={`/island-${score?.stage ?? 0}.png`}
-                      alt=""
-                      width="92"
-                      height="44"
-                    />
-                    <span>
-                      <strong>{name}</strong>
-                      <span className="run-detail">
-                        {mode === "race" ? "Race" : "Survival"} · {days} days ·{" "}
-                        {result}
-                      </span>
-                    </span>
-                    {score && (
-                      <span
-                        className="run-place"
-                        key={`${score.rank}:${score.prs}`}
-                      >
-                        #{score.rank} of {count}
-                        <span className="run-detail">
-                          {score.outOn
-                            ? `Out day ${score.outOn}`
-                            : `${score.prs} PR${score.prs === 1 ? "" : "s"}`}
+  return (
+    <>
+      {failed && <div role="status">Reconnecting…</div>}
+      {data.indexing && <p>Loading older runs…</p>}
+      {before && (
+        <p>
+          <a href="/runs">← Latest runs</a>
+        </p>
+      )}
+      {groups.map(
+        ([title, runs]) =>
+          runs.length > 0 && (
+            <div className="run-group" key={title}>
+              <h2>{title}</h2>
+              {runs.map(
+                (
+                  {
+                    code,
+                    name,
+                    mode,
+                    days,
+                    count,
+                    capacity,
+                    score,
+                    host,
+                    hosting,
+                    created,
+                  },
+                  index,
+                ) => {
+                  const href = `/runs/${code}`;
+                  const minutes = score
+                    ? Math.max(1, Math.ceil((score.end - data.now) / 60000))
+                    : 0;
+                  const left =
+                    minutes >= 1440
+                      ? `${Math.floor(minutes / 1440)}d ${Math.floor(minutes / 60) % 24}h`
+                      : minutes >= 60
+                        ? `${Math.floor(minutes / 60)}h ${minutes % 60}m`
+                        : `${minutes}m`;
+                  const result = !score
+                    ? `${count}/${capacity} joined`
+                    : score.finished
+                      ? score.winners.length === 1
+                        ? score.rank === 1
+                          ? "You won"
+                          : `@${score.winners[0]} won`
+                        : `Draw: ${score.winners.map((w) => "@" + w).join(", ")}`
+                      : score.closing
+                        ? "Checking merges"
+                        : `${left} left`;
+                  const invite = hosting && !score && count < capacity;
+                  return (
+                    <div
+                      className="run-item"
+                      key={code}
+                      style={{ animationDelay: `${Math.min(index, 5) * 40}ms` }}
+                    >
+                      <a href={href}>
+                        <img
+                          src={`/island-${score?.finished && score.rank === 1 ? 0 : (score?.stage ?? 0)}.png`}
+                          alt=""
+                          width="92"
+                          height="44"
+                        />
+                        <span>
+                          <strong>{name}</strong>
+                          {runs.some(
+                            (r) => r.name === name && r.code !== code,
+                          ) && (
+                            <span className="run-detail">
+                              {score && `@${host} · `}
+                              {new Date(created).toLocaleString(undefined, {
+                                dateStyle: "medium",
+                                timeStyle: "short",
+                              })}
+                            </span>
+                          )}
+                          <span className="run-detail">
+                            {mode === "race" ? "Race" : "Survival"} · {days}{" "}
+                            days · {result}
+                          </span>
+                          {!score && !hosting && (
+                            <span className="run-detail">
+                              Hosted by @{host}
+                            </span>
+                          )}
                         </span>
-                      </span>
-                    )}
-                    {!invite && <ChevronRight size={17} aria-hidden />}
-                  </a>
-                  {invite && (
-                    <Copy
-                      label="Copy invite"
-                      text={new URL(href, location.origin).href}
-                    />
-                  )}
-                </div>
-              );
-            },
-          )}
-        </div>
-      ),
+                        {score && (
+                          <span
+                            className="run-place"
+                            key={`${score.rank}:${score.prs}`}
+                          >
+                            #{score.rank} of {count}
+                            <span className="run-detail">
+                              {score.outOn
+                                ? `Out day ${score.outOn}`
+                                : `${score.prs} PR${score.prs === 1 ? "" : "s"}`}
+                            </span>
+                          </span>
+                        )}
+                        <ChevronRight size={17} aria-hidden />
+                      </a>
+                      {invite && (
+                        <Copy
+                          label="Copy invite"
+                          text={
+                            new URL(href, data.origin || location.origin).href
+                          }
+                        />
+                      )}
+                    </div>
+                  );
+                },
+              )}
+            </div>
+          ),
+      )}
+      {data.more && (
+        <a href={`/runs?before=${data.runs.at(-1)!.created}`}>Older runs →</a>
+      )}
+    </>
   );
 }
 

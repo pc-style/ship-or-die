@@ -351,6 +351,10 @@ export function runApi(db: ConvexHttpClient, serverKey: string) {
     const mine = req.params.code === "mine";
     const user = identity(req);
     if (mine && !user) return res.sendStatus(401);
+    const before = z.coerce
+      .number()
+      .positive()
+      .safeParse(req.query.before).data;
     if (ocean && (!user || !req.signedCookies.github.oauth))
       return res.sendStatus(401);
     res.set({
@@ -369,11 +373,13 @@ export function runApi(db: ConvexHttpClient, serverKey: string) {
               serverKey,
               user: user.id,
               session: req.signedCookies.github.session ?? null,
+              before,
+              asOf: Date.now(),
             },
             (data) => {
               if (!res.writableEnded && !res.destroyed && identity(req))
                 res.write(
-                  `data: ${JSON.stringify({ ...data, user: user.id })}\n\n`,
+                  `data: ${JSON.stringify({ ...data, user: user.id, origin: process.env.APP_ORIGIN })}\n\n`,
                 );
             },
             () => res.end(),

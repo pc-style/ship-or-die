@@ -590,6 +590,9 @@
   .run-item a > svg {
     color: #72756c;
   }
+  .run-item a:not(:has(.run-place)) > svg {
+    margin-left: auto;
+  }
   .run-detail {
     display: block;
     margin-top: 3px;
@@ -616,12 +619,10 @@
     }
     .run-item button {
       width: 99px;
+      min-height: 44px;
       padding: 3px;
       font-size: 13px;
       gap: 4px;
-    }
-    .run-item a > svg {
-      display: none;
     }
     .run-detail {
       font-size: 13px;

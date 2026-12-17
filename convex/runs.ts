@@ -720,18 +720,26 @@ function legacyRuns(ctx: QueryCtx) {
 
 export const indexRuns = internalMutation({
   args: {},
-  handler: async (ctx) => {
-    for (const run of await legacyRuns(ctx).take(50)) {
+  handler: async (ctx): Promise<void> => {
+    const batch = await legacyRuns(ctx).take(50);
+    for (const run of batch) {
       for (const p of run.players)
         await ctx.db.insert("runMembers", { user: p.id, run: run._id });
       await ctx.db.patch(run._id, { indexed: true });
     }
+    if (batch.length === 50)
+      await ctx.scheduler.runAfter(0, internal.runs.indexRuns, {});
   },
 });
 
 export const mine = query({
-  args: { ...accountArgs, session: runSession },
-  handler: async (ctx, { serverKey, user, session }) => {
+  args: {
+    ...accountArgs,
+    session: runSession,
+    before: v.optional(v.number()),
+    asOf: v.optional(v.number()),
+  },
+  handler: async (ctx, { serverKey, user, session, before, asOf }) => {
     authorize(serverKey);
     await checkSession(ctx, user, session);
     const links = await ctx.db
@@ -740,12 +748,22 @@ export const mine = query({
       .collect();
     const runs = await Promise.all(links.map((link) => ctx.db.get(link.run)));
     // Keep pre-deploy lobbies visible while the membership index catches up.
-    runs.push(...(await legacyRuns(ctx).collect()));
-    const now = Date.now();
+    const legacy = await legacyRuns(ctx).take(51);
+    runs.push(...legacy);
+    const now = Math.max(Date.now(), asOf ?? 0);
+    const page = runs
+      .filter((run) => run !== null)
+      .filter(
+        (run) =>
+          !run.practice &&
+          (before === undefined || run._creationTime < before) &&
+          run.players.some((p) => p.id === user),
+      )
+      .sort((a, b) => b._creationTime - a._creationTime);
+    const size = 10;
+    let refreshAt = now + 50000;
     const results = [];
-    for (const run of runs) {
-      if (!run || run.practice || !run.players.some((p) => p.id === user))
-        continue;
+    for (const run of page.slice(0, size)) {
       const { name, code, mode, days, capacity, players, start } = run;
       const base = {
         name,
@@ -755,6 +773,7 @@ export const mine = query({
         capacity,
         count: players.length,
         host: players[0].login,
+        hosting: players[0].id === user,
         created: run._creationTime,
       };
       if (start === null) {
@@ -771,6 +790,14 @@ export const mine = query({
         now,
       );
       const { rank, prs, stage, outOn } = rows.find((r) => r.id === user)!;
+      if (!finished) {
+        const nextDay =
+          start + (Math.floor((now - start) / period) + 1) * period;
+        refreshAt = Math.min(
+          refreshAt,
+          closing === null ? nextDay : closing + settlement,
+        );
+      }
       results.push({
         ...base,
         score: {
@@ -785,7 +812,13 @@ export const mine = query({
         },
       });
     }
-    return { now, runs: results.sort((a, b) => b.created - a.created) };
+    return {
+      now,
+      refreshAt,
+      runs: results,
+      more: page.length > size,
+      indexing: legacy.length > 50,
+    };
   },
 });
 
