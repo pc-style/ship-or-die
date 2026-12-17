@@ -2,6 +2,7 @@ import { useEffect, useState, useRef } from "react";
 import type { FunctionReturnType, FunctionArgs } from "convex/server";
 import type { api } from "./convex/_generated/api";
 import type { Payload } from "./releases";
+import { Notifications } from "./Notifications";
 import {
   ArrowRight,
   ChevronRight,
@@ -13,6 +14,19 @@ import { Copy } from "./CopyButton";
 import { request } from "./project";
 import { Sea } from "./World";
 import { ports, growth, type Village } from "./seascape";
+
+export function ReportAbuse() {
+  return (
+    <a
+      className="report-abuse"
+      href="https://github.com/pc-style/ship-or-die/security/advisories/new"
+      target="_blank"
+      rel="noreferrer"
+    >
+      Report abuse
+    </a>
+  );
+}
 
 type Social = FunctionReturnType<typeof api.runs.friends>;
 type Action = FunctionArgs<typeof api.runs.friendship>["action"];
@@ -95,6 +109,10 @@ function useFriends(target?: number) {
     if (
       !data ||
       busy ||
+      (action === "block" &&
+        !confirm(
+          "Block this player? This removes your connection and stops friend requests in both directions until you unblock them.",
+        )) ||
       (action === "remove" && !confirm("Remove this friend from your ocean?"))
     )
       return;
@@ -121,17 +139,30 @@ function useFriends(target?: number) {
         {label}
       </button>
     );
-    if (person?.status === "friend") return action("remove", "Remove friend");
-    if (person?.status === "outgoing")
-      return action("cancel", "Cancel request");
-    if (person?.status === "incoming")
-      return (
-        <>
-          {action("accept", "Accept", true)}
-          {action("decline", "Decline")}
-        </>
-      );
-    return action("request", "Add friend", true);
+    const blocked = data?.blocked.some((p) => p.id === other);
+    return (
+      <>
+        {person?.status === "friend" &&
+          (target ? (
+            <a href="/ocean">Friends · View ocean</a>
+          ) : (
+            action("remove", "Remove friend")
+          ))}
+        {person?.status === "outgoing" && action("cancel", "Cancel request")}
+        {person?.status === "incoming" && (
+          <>
+            {action("accept", "Accept", true)}
+            {action("decline", "Decline")}
+          </>
+        )}
+        {!person &&
+          !blocked &&
+          !data?.unavailable &&
+          action("request", "Add friend", true)}
+        {blocked ? action("unblock", "Unblock") : action("block", "Block")}
+        <ReportAbuse />
+      </>
+    );
   }
   return { data, error, actions, oauth };
 }
@@ -153,17 +184,12 @@ export function FriendTools({ id, viewer }: { id: number; viewer?: number }) {
         {viewer ? "Connect GitHub for friends" : "Sign in with GitHub"}
       </a>
     );
-  if (
-    id === viewer ||
-    data.people.some((p) => p.id === id && p.status === "friend")
-  )
+  if (id === viewer)
     return (
       <a href="/ocean">
         {incoming
           ? `${incoming} friend request${incoming === 1 ? "" : "s"}`
-          : id === viewer
-            ? "Your friends"
-            : "Friends · View ocean"}
+          : "Your friends"}
       </a>
     );
   if (data.joined === false)
@@ -392,6 +418,9 @@ export function Ocean({ failed }: { failed: boolean }) {
                     : "Friends are marked with @."
                   : "Visit a startup or find a friend."}
         </p>
+        {data && friends.length > 0 && (
+          <Notifications user={data.me.id} people={data.people} />
+        )}
         {friends.length > 0 && (
           <div
             className="fleet-log"
@@ -530,6 +559,17 @@ export function Ocean({ failed }: { failed: boolean }) {
                 </div>
               ) : null;
             })}
+            {data.blocked.length > 0 && (
+              <div>
+                <h3>Blocked players</h3>
+                {data.blocked.map((p) => (
+                  <div className="friend" key={p.id}>
+                    <span>{p.login ? `@${p.login}` : "Deleted account"}</span>
+                    {actions(p.id)}
+                  </div>
+                ))}
+              </div>
+            )}
           </>
         )}
       </main>

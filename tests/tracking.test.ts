@@ -163,7 +163,7 @@ it("shares only recent public merges with watching friends outside ranked runs",
     action: "request",
   });
   await db.mutation(api.runs.watchOcean, mate);
-  expect(await sync()).toBe(0);
+  expect((await sync()).active).toBe(0);
   await db.mutation(api.runs.friendship, {
     ...mate,
     other: 101,
@@ -178,18 +178,18 @@ it("shares only recent public merges with watching friends outside ranked runs",
     item(1005, 6000),
   );
   vi.setSystemTime(start + 5000);
-  await sync();
+  expect((await sync()).successful).toBe(1);
   const list = async () => (await db.query(api.runs.friends, mate))?.people;
   expect((await list())?.[0].ships?.map((s) => s.id)).toEqual([1002, 1001]);
   expect(renewed).not.toHaveBeenCalled();
   expect(requests.every((r) => r.variables.q.includes("is:public"))).toBe(true);
   expect((await db.query(api.runs.account, owner)).stats.merges).toBe(0);
   vi.stubGlobal("fetch", async () => new Response(null, { status: 503 }));
-  await sync();
+  expect(await sync()).toEqual({ active: 1, successful: 0 });
   expect((await list())?.[0].ships).toBeUndefined();
   expect((await db.query(api.runs.account, owner)).failed).toBe(false);
   vi.setSystemTime(start + 150000);
-  expect(await sync()).toBe(0);
+  expect((await sync()).active).toBe(0);
   await db.mutation(api.runs.friendship, {
     ...mate,
     other: 101,
@@ -320,7 +320,7 @@ it("only counts private merges after consent and exposes just the scoring day, e
     }),
   ).rejects.toThrow(/disabled/);
   await db.mutation(api.runs.settings, { ...owner, action: "disconnect" });
-  expect(await sync()).toBe(0);
+  expect((await sync()).active).toBe(0);
   expect((await db.query(api.runs.account, owner)).stats.merges).toBe(1);
 });
 
@@ -335,7 +335,7 @@ it("settles a late automatic Survival merge, preserving flags when health later 
     [2020],
   );
   vi.setSystemTime(start + 7 * period + 601000);
-  expect(await sync()).toBe(0);
+  expect((await sync()).active).toBe(0);
   const data = (await db.query(api.runs.get, race))!;
   expect(
     standings({ ...data, start }, data.events, Date.now()).rows[0].stage,
@@ -348,7 +348,7 @@ it("fails closed on a different GitHub viewer and reports sync failure", async (
   const args = await run();
   vi.setSystemTime(start + 5000);
   changeViewer();
-  await sync();
+  expect((await sync()).successful).toBe(0);
   expect((await db.query(api.runs.get, args))?.events).toEqual([]);
   expect((await db.query(api.runs.account, owner)).failed).toBe(true);
 });

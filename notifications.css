@@ -1,0 +1,22 @@
+.activity-alerts {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.activity-alerts [aria-live] div {
+  padding: 3px 0;
+  font-weight: 600;
+}
+.contest .activity-alerts button {
+  white-space: normal;
+  text-align: left;
+  padding: 6px 8px;
+  margin-left: -8px;
+  color: #55584d;
+}
+.activity-alerts button svg {
+  flex-shrink: 0;
+}
+.contest .activity-alerts button[aria-pressed="true"] {
+  color: #38632b;
+}

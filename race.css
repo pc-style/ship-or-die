@@ -386,7 +386,44 @@
   margin-left: 5px;
   vertical-align: middle;
 }
+.report-abuse,
+.friend a.report-abuse {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  margin-right: 0;
+  font-size: 14px;
+  font-weight: 590;
+  color: #536268;
+}
+.ocean-page .friend {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+}
+.friend > span {
+  margin-right: auto;
+  overflow-wrap: anywhere;
+  font-weight: 650;
+}
+@media (max-width: 520px) {
+  .friend > :first-child {
+    flex-basis: 100%;
+  }
+  .ocean-page .friend button {
+    margin-left: 0;
+    padding-inline: 9px;
+  }
+}
 .personal {
+  .account-tools {
+    margin-top: 12px;
+    border-top: 1px solid #dedfd3;
+    padding-top: 12px;
+  }
+  .account-tools .delete-account {
+    margin-left: auto;
+    color: #993c31;
+  }
   .horizon {
     background: linear-gradient(#f1f8fa, #ceeaf6);
     padding-bottom: 18px;
@@ -566,7 +603,9 @@
     display: block;
     width: 100%;
     resize: none;
-    font: 450 16px/1.35 DM, sans-serif;
+    font:
+      450 16px/1.35 DM,
+      sans-serif;
     padding: 10px;
     border: 1px solid #cccac2;
     border-radius: 7px;

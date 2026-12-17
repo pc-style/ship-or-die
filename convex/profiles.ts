@@ -38,6 +38,22 @@ async function windowFor(
   return null;
 }
 
+export const charge = mutation({
+  args: {
+    serverKey: v.string(),
+    visitor: v.string(),
+    kind: v.union(v.literal("write"), v.literal("proof"), v.literal("event")),
+  },
+  handler: async (ctx, { serverKey, visitor, kind }) => {
+    authorize(serverKey);
+    return windowFor(
+      ctx,
+      `${kind}:${visitor}`,
+      { write: 60, proof: 30, event: 20 }[kind],
+    );
+  },
+});
+
 function visitorLimit(authenticated: boolean, verified = false) {
   return authenticated ? (verified ? 16 : 8) : verified ? 5 : 3;
 }
@@ -59,6 +75,8 @@ export const claim = mutation({
       .withIndex("by_login", (q) => q.eq("login", login))
       .unique();
     const snapshot = row && row.expires > now ? row.snapshot : undefined;
+    if (args.visitor === "preview")
+      return { snapshot, stale: !row || row.freshUntil <= now };
     if (row && (row.freshUntil > now || row.leaseUntil > now))
       return {
         snapshot,

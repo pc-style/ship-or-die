@@ -1,0 +1,18 @@
+name: Production health
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+permissions: {}
+jobs:
+  production:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check the site, database and scheduled syncs
+        run: |
+          set -euo pipefail
+          site=https://ship-or-die.pcstyle.dev
+          curl --fail-with-body --retry 2 --max-time 15 -sS "$site/api/health" | jq -e '.runs and .releases'
+          curl -fsS --retry 2 --max-time 15 "$site/api/runs/me" | jq -e '.oauth == true'
+          curl -fsS --retry 2 --max-time 15 "$site/" | grep -q 'Ship or Die'

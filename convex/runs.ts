@@ -1,5 +1,13 @@
 import { ConvexError, v } from "convex/values";
-import { mutation, query, type QueryCtx } from "./_generated/server";
+import {
+  internalMutation,
+  mutation,
+  query,
+  type QueryCtx,
+  type MutationCtx,
+} from "./_generated/server";
+import { internal } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
 import {
   appearance,
   player,
@@ -53,12 +61,47 @@ async function lifetime(ctx: QueryCtx, user: number) {
   );
 }
 const accountArgs = { serverKey: v.string(), user: v.number() };
+const sessionArgs = { ...accountArgs, session: v.optional(v.id("links")) };
 async function link(ctx: QueryCtx, user: number) {
   return ctx.db
     .query("links")
     .withIndex("by_user", (q) => q.eq("user", user))
     .unique();
 }
+
+const runSession = v.union(v.id("links"), v.null());
+async function deleting(ctx: QueryCtx, user: number) {
+  return ctx.db
+    .query("accountDeletions")
+    .withIndex("by_user", (q) => q.eq("user", user))
+    .unique();
+}
+// Browser requests always carry a link ID or explicit null (local gist).
+// Only trusted server-side callers may omit the session.
+async function validSession(
+  ctx: QueryCtx,
+  user: number,
+  session: Id<"links"> | null,
+) {
+  if (session === null)
+    return !(await link(ctx, user)) && !(await deleting(ctx, user));
+  return (await ctx.db.get(session))?.user === user;
+}
+async function checkSession(
+  ctx: QueryCtx,
+  user: number,
+  session?: Id<"links"> | null,
+) {
+  if (session !== undefined && !(await validSession(ctx, user, session)))
+    reject("Account disconnected.");
+}
+export const sessionValid = query({
+  args: { ...accountArgs, session: runSession },
+  handler: async (ctx, { serverKey, user, session }) => {
+    authorize(serverKey);
+    return validSession(ctx, user, session);
+  },
+});
 
 async function connections(ctx: QueryCtx, user: number) {
   const [outgoing, incoming] = await Promise.all([
@@ -93,14 +136,18 @@ export const watchOcean = mutation({
 
 export const friends = query({
   args: {
-    ...accountArgs,
+    ...sessionArgs,
     target: v.optional(v.number()),
     asOf: v.optional(v.number()),
   },
-  handler: async (ctx, { serverKey, user, target, asOf = Date.now() }) => {
+  handler: async (
+    ctx,
+    { serverKey, user, session, target, asOf = Date.now() },
+  ) => {
     authorize(serverKey);
     const me = await link(ctx, user);
-    if (!me) return null;
+    if (!me || (session && me._id !== session)) return null;
+    const profile = target ? await link(ctx, target) : null;
     const edges = await connections(ctx, user);
     const people = await Promise.all(
       edges.map(async (edge) => {
@@ -136,7 +183,9 @@ export const friends = query({
         village: me.village,
         appearance: me.appearance,
       },
-      joined: target ? !!(await link(ctx, target)) : undefined,
+      joined: target ? !!profile : undefined,
+      unavailable: profile?.blocked?.some((p) => p.id === user) || undefined,
+      blocked: me.blocked ?? [],
       people: people.filter((p) => p !== null),
     };
   },
@@ -144,7 +193,7 @@ export const friends = query({
 
 export const friendship = mutation({
   args: {
-    ...accountArgs,
+    ...sessionArgs,
     other: v.number(),
     action: v.union(
       v.literal("request"),
@@ -152,18 +201,43 @@ export const friendship = mutation({
       v.literal("decline"),
       v.literal("cancel"),
       v.literal("remove"),
+      v.literal("block"),
+      v.literal("unblock"),
     ),
   },
-  handler: async (ctx, { serverKey, user, other, action }) => {
+  handler: async (ctx, { serverKey, user, session, other, action }) => {
     authorize(serverKey);
     if (user === other) reject("This is your own island.");
     const me = await link(ctx, user);
-    if (!me) reject("Connect GitHub first.");
+    if (!me || (session && session !== me._id)) reject("Connect GitHub first.");
+    if ((action === "block" || action === "unblock") && !session)
+      reject("Sign in with GitHub first.");
+    const blocked = me.blocked ?? [];
+    if (action === "unblock") {
+      await ctx.db.patch(me._id, {
+        blocked: blocked.filter((p) => p.id !== other),
+      });
+      return;
+    }
     const edges = await connections(ctx, user);
     const edge = edges.find((e) => e.sender === other || e.recipient === other);
+    const recipient = await link(ctx, other);
+    if (action === "block") {
+      if (!recipient) reject("Account not found.");
+      if (edge) await ctx.db.delete(edge._id);
+      if (!blocked.some((p) => p.id === other))
+        await ctx.db.patch(me._id, {
+          blocked: [...blocked, { id: other, login: recipient.login }],
+        });
+      return;
+    }
+    if (
+      blocked.some((p) => p.id === other) ||
+      recipient?.blocked?.some((p) => p.id === user)
+    )
+      reject("Friend requests are unavailable.");
     if (action === "request") {
       if (edge) reject("You already have a connection or a pending request.");
-      const recipient = await link(ctx, other);
       if (!recipient)
         reject(
           "They haven’t joined yet. Share your profile link so they can sign in and add you.",
@@ -245,11 +319,12 @@ export const publicScore = mutation({
 });
 
 export const customize = mutation({
-  args: { ...accountArgs, appearance },
+  args: { ...sessionArgs, appearance },
   handler: async (ctx, args) => {
     authorize(args.serverKey);
     const item = await link(ctx, args.user);
-    if (!item) reject("Reconnect GitHub to save your island.");
+    if (!item || (args.session && item._id !== args.session))
+      reject("Reconnect GitHub to save your island.");
     const selected = trophies.filter(({ key }) => args.appearance[key]);
     if (selected.length) {
       const stats = await lifetime(ctx, args.user);
@@ -322,10 +397,41 @@ export const profile = query({
     };
   },
 });
+export const leaderboard = query({
+  args: { serverKey: v.string() },
+  handler: async (ctx, { serverKey }) => {
+    authorize(serverKey);
+    const rows = [];
+    const cutoff = Date.now() - period;
+    // Jump past stale scores in a single index seek, even when thousands are tied.
+    let ceiling = 91;
+    while (rows.length < 50) {
+      const best = await ctx.db
+        .query("links")
+        .withIndex("by_score", (q) => q.lt("publicDays", ceiling))
+        .order("desc")
+        .first();
+      if (best?.publicDays === undefined) break;
+      ceiling = best.publicDays;
+      const group = await ctx.db
+        .query("links")
+        .withIndex("by_score", (q) =>
+          q.eq("publicDays", ceiling).gt("publicChecked", cutoff),
+        )
+        .order("desc")
+        .take(50 - rows.length);
+      for (const { login } of group) rows.push({ login, days: ceiling });
+    }
+    return rows.sort(
+      (a, b) => b.days - a.days || a.login.localeCompare(b.login),
+    );
+  },
+});
 export const account = query({
-  args: accountArgs,
+  args: { ...accountArgs, session: v.optional(runSession) },
   handler: async (ctx, args) => {
     authorize(args.serverKey);
+    await checkSession(ctx, args.user, args.session);
     const item = await link(ctx, args.user);
     const latest = await ctx.db
       .query("credits")
@@ -346,6 +452,8 @@ export const connect = mutation({
   args: { ...accountArgs, login: v.string(), grant: v.string() },
   handler: async (ctx, { serverKey, user, login, grant }) => {
     authorize(serverKey);
+    if (await deleting(ctx, user))
+      reject("Account deletion is still in progress.");
     const old = await link(ctx, user);
     const lookupName = login.toLowerCase();
     if (old)
@@ -356,23 +464,107 @@ export const connect = mutation({
         failed: false,
         refreshingUntil: undefined,
       });
-    else await ctx.db.insert("links", { user, login, lookupName, grant });
+    else return ctx.db.insert("links", { user, login, lookupName, grant });
+    return old._id;
   },
 });
+async function clearSnapshot(ctx: MutationCtx, login: string) {
+  const snapshot = await ctx.db
+    .query("publicSnapshots")
+    .withIndex("by_login", (q) => q.eq("login", login.toLowerCase()))
+    .unique();
+  if (snapshot) await ctx.db.delete(snapshot._id);
+}
+
+export const purgeAccount = internalMutation({
+  args: {
+    job: v.id("accountDeletions"),
+    phase: v.union(v.literal("credits"), v.literal("runs"), v.literal("links")),
+    cursor: v.union(v.string(), v.null()),
+  },
+  handler: async (ctx, { job, phase, cursor }): Promise<void> => {
+    const pending = await ctx.db.get(job);
+    if (!pending) return;
+    const { user } = pending;
+    const next = async (
+      phase: "credits" | "runs" | "links",
+      cursor: string | null = null,
+    ) => {
+      await ctx.scheduler.runAfter(0, internal.runs.purgeAccount, {
+        job,
+        phase,
+        cursor,
+      });
+    };
+    if (phase === "credits") {
+      const credits = await ctx.db
+        .query("credits")
+        .withIndex("by_author_time", (q) => q.eq("pull.authorId", user))
+        .take(100);
+      for (const credit of credits) await ctx.db.delete(credit._id);
+      return next(credits.length === 100 ? "credits" : "runs");
+    }
+    if (phase === "runs") {
+      const page = await ctx.db.query("runs").paginate({ numItems: 8, cursor });
+      const logins = new Set<string>();
+      for (const run of page.page) {
+        const member = run.players.find((p) => p.id === user);
+        if (!member) continue;
+        logins.add(member.login);
+        const players = run.players.filter((p) => p.id !== user);
+        if (players.length) await ctx.db.patch(run._id, { players });
+        else await ctx.db.delete(run._id);
+      }
+      for (const login of logins) await clearSnapshot(ctx, login);
+      return page.isDone ? next("links") : next("runs", page.continueCursor);
+    }
+    const page = await ctx.db
+      .query("links")
+      .paginate({ numItems: 32, cursor, maximumBytesRead: 2_000_000 });
+    for (const other of page.page) {
+      if (
+        other.blocked?.some((p) => p.id === user) ||
+        other.declined?.some((d) => d.sender === user)
+      )
+        await ctx.db.patch(other._id, {
+          // Keep the safety preference across re-registration, not the old handle.
+          blocked: other.blocked?.map((p) =>
+            p.id === user ? { id: user, login: "" } : p,
+          ),
+          declined: other.declined?.filter((d) => d.sender !== user),
+        });
+    }
+    if (!page.isDone) return next("links", page.continueCursor);
+    await ctx.db.delete(job);
+  },
+});
+
 export const settings = mutation({
   args: {
-    ...accountArgs,
+    ...sessionArgs,
     action: v.union(
       v.literal("enable"),
       v.literal("disable"),
       v.literal("disconnect"),
+      v.literal("delete"),
     ),
   },
   handler: async (ctx, args) => {
     authorize(args.serverKey);
     const item = await link(ctx, args.user);
-    if (!item) reject("Connect GitHub first.");
-    if (args.action === "disconnect") {
+    if (!item || (args.session && item._id !== args.session))
+      reject("Connect GitHub first.");
+    if (args.action === "delete") {
+      if (!args.session) reject("Sign in with GitHub first.");
+      await clearSnapshot(ctx, item.login);
+      const job = await ctx.db.insert("accountDeletions", { user: args.user });
+      await ctx.scheduler.runAfter(0, internal.runs.purgeAccount, {
+        job,
+        phase: "credits",
+        cursor: null,
+      });
+    }
+    if (args.action === "disconnect" || args.action === "delete") {
       for (const edge of await connections(ctx, args.user))
         await ctx.db.delete(edge._id);
       return ctx.db.delete(item._id);
@@ -547,9 +739,15 @@ export const get = query({
 });
 
 export const create = mutation({
-  args: { serverKey: v.string(), host: player, ...runRules },
-  handler: async (ctx, { serverKey, host, ...rules }) => {
+  args: {
+    serverKey: v.string(),
+    host: player,
+    session: v.optional(runSession),
+    ...runRules,
+  },
+  handler: async (ctx, { serverKey, host, session, ...rules }) => {
     authorize(serverKey);
+    await checkSession(ctx, host.id, session);
     if (!rules.name.trim() || rules.name.length > 50)
       reject("Choose a name up to 50 characters.");
     if (
@@ -573,9 +771,10 @@ export const create = mutation({
 });
 
 export const join = mutation({
-  args: { ...apiArgs, player },
+  args: { ...apiArgs, player, session: v.optional(runSession) },
   handler: async (ctx, args) => {
     authorize(args.serverKey);
+    await checkSession(ctx, args.player.id, args.session);
     const run = await find(ctx, args.code);
     if (!run) reject("Run not found.");
     if (args.player.id <= 0) reject("Use a GitHub account.");
@@ -587,9 +786,10 @@ export const join = mutation({
 });
 
 export const start = mutation({
-  args: { ...apiArgs, user: v.number() },
+  args: { ...apiArgs, user: v.number(), session: v.optional(runSession) },
   handler: async (ctx, args) => {
     authorize(args.serverKey);
+    await checkSession(ctx, args.user, args.session);
     const run = await find(ctx, args.code);
     if (!run || run.players[0].id !== args.user)
       reject("Only the host can start the run.");
@@ -610,9 +810,11 @@ export const record = mutation({
     proof: pull,
     fingerprint: v.optional(v.string()),
     autoLink: v.optional(v.id("links")),
+    session: v.optional(runSession),
   },
   handler: async (ctx, args) => {
     authorize(args.serverKey);
+    await checkSession(ctx, args.user, args.session);
     const run = await getRun(ctx, args.code);
     if (!run || run.start === null) reject("The run has not started.");
     if (!run.players.some((p) => p.id === args.user))

@@ -41,26 +41,23 @@ function badge(activity: Activity) {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="146" height="22" role="img" aria-label="Island health: ${label}"><title>Island health: ${label}</title><rect width="146" height="22" rx="4" fill="${color}"/><path fill="#24251f" d="M4 0H80V22H4Q0 22 0 18V4Q0 0 4 0"/><g font-family="Verdana,sans-serif" font-size="11" text-anchor="middle" fill="white"><text x="40" y="15">Ship or Die</text><text x="113" y="15">${label}</text></g></svg>`;
 }
 
+const minute = 60_000;
+function visitor(req: Request, serverKey: string) {
+  const address = process.env.VERCEL
+    ? req.get("x-real-ip")
+    : req.socket.remoteAddress;
+  const network =
+    address && ipaddr.isValid(address)
+      ? ipaddr.process(address).toByteArray().slice(0, 8).join(".")
+      : "unknown";
+  return createHmac("sha256", serverKey)
+    .update(`profile:${network}`)
+    .digest("hex");
+}
 export function profileApi(db: ConvexHttpClient, serverKey: string) {
   const router = Router();
-  const minute = 60_000;
-  const {
-    TURNSTILE_SECRET_KEY: secret,
-    TURNSTILE_SITE_KEY: siteKey,
-    APP_ORIGIN,
-  } = process.env;
-  function visitor(req: Request) {
-    const address = process.env.VERCEL
-      ? req.get("x-real-ip")
-      : req.socket.remoteAddress;
-    const network =
-      address && ipaddr.isValid(address)
-        ? ipaddr.process(address).toByteArray().slice(0, 8).join(".")
-        : "unknown";
-    return createHmac("sha256", serverKey)
-      .update(`profile:${network}`)
-      .digest("hex");
-  }
+  const read = profileReader(db, serverKey);
+  const { TURNSTILE_SECRET_KEY: secret, APP_ORIGIN } = process.env;
   router.post("/verify", async (req, res) => {
     const token = req.body?.token;
     if (
@@ -89,7 +86,7 @@ export function profileApi(db: ConvexHttpClient, serverKey: string) {
       return res.sendStatus(403);
     res.cookie(
       "lookup",
-      { visitor: visitor(req), expires: Date.now() + 10 * minute },
+      { visitor: visitor(req, serverKey), expires: Date.now() + 10 * minute },
       {
         signed: true,
         path: "/api/profiles",
@@ -101,10 +98,46 @@ export function profileApi(db: ConvexHttpClient, serverKey: string) {
     );
     res.json({ ok: true });
   });
-  async function read(
+  router.get("/:login/badge.svg", async (req, res) => {
+    const { activity, pending } = await read(req, req.params.login, "badge");
+    res.set({
+      "Cache-Control": pending
+        ? "no-store"
+        : activity.status === "unavailable"
+          ? "public, max-age=60"
+          : "public, max-age=300, s-maxage=300, stale-while-revalidate=60",
+      "Content-Security-Policy": "default-src 'none'",
+      "X-Content-Type-Options": "nosniff",
+    });
+    res.type("image/svg+xml").send(badge(activity));
+  });
+  router.get("/:login", async (req, res) => {
+    const result = await read(req, req.params.login);
+    const { activity } = result;
+    let competition: Profile["competition"] = null;
+    if (activity.status === "active" || activity.status === "inactive") {
+      const args = { serverKey, user: activity.user.id };
+      try {
+        competition = await db.query(api.runs.profile, args);
+      } catch {
+        console.warn("Competition history unavailable");
+      }
+    }
+    res.json({ ...result, competition } satisfies Profile);
+  });
+  return router;
+}
+
+export function profileReader(db: ConvexHttpClient, serverKey: string) {
+  const {
+    TURNSTILE_SECRET_KEY: secret,
+    TURNSTILE_SITE_KEY: siteKey,
+    APP_ORIGIN,
+  } = process.env;
+  return async function read(
     req: Request,
     login: string,
-    badgeOnly = false,
+    embed?: "badge" | "preview",
   ): Promise<Omit<Profile, "competition">> {
     const now = Date.now();
     if (!LOGIN.test(login))
@@ -116,14 +149,14 @@ export function profileApi(db: ConvexHttpClient, serverKey: string) {
           reason: "invalid_login",
         },
       };
-    const key = visitor(req);
-    const cookie = req.signedCookies.lookup;
+    const key = visitor(req, serverKey);
+    const cookie = embed ? undefined : req.signedCookies.lookup;
     const verified = cookie?.visitor === key && cookie.expires > now;
     const authenticated = !!process.env.GITHUB_PUBLIC_READ_TOKEN;
     const claim = await db.mutation(api.profiles.claim, {
       serverKey,
       login,
-      visitor: badgeOnly ? "badge" : key,
+      visitor: embed ?? key,
       verified,
       authenticated,
     });
@@ -275,33 +308,5 @@ export function profileApi(db: ConvexHttpClient, serverKey: string) {
       finished,
       first.then((activity) => ({ activity, pending: true })),
     ]);
-  }
-  router.get("/:login/badge.svg", async (req, res) => {
-    const { activity, pending } = await read(req, req.params.login, true);
-    res.set({
-      "Cache-Control": pending
-        ? "no-store"
-        : activity.status === "unavailable"
-          ? "public, max-age=60"
-          : "public, max-age=300, s-maxage=300, stale-while-revalidate=60",
-      "Content-Security-Policy": "default-src 'none'",
-      "X-Content-Type-Options": "nosniff",
-    });
-    res.type("image/svg+xml").send(badge(activity));
-  });
-  router.get("/:login", async (req, res) => {
-    const result = await read(req, req.params.login);
-    const { activity } = result;
-    let competition: Profile["competition"] = null;
-    if (activity.status === "active" || activity.status === "inactive") {
-      const args = { serverKey, user: activity.user.id };
-      try {
-        competition = await db.query(api.runs.profile, args);
-      } catch {
-        console.warn("Competition history unavailable");
-      }
-    }
-    res.json({ ...result, competition } satisfies Profile);
-  });
-  return router;
+  };
 }

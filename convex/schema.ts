@@ -82,6 +82,10 @@ export const pull = v.object({
 
 export default defineSchema({
   ...launchTables,
+  heartbeats: defineTable({
+    job: v.union(v.literal("runs"), v.literal("releases")),
+    at: v.number(),
+  }).index("by_job", ["job"]),
   friendships: defineTable({
     sender: v.number(),
     recipient: v.number(),
@@ -108,6 +112,9 @@ export default defineSchema({
     .index("by_key", ["key"])
     .index("by_expiry", ["expires"]),
   launchBoard: defineTable({ checked: v.number(), snapshot: v.string() }),
+  accountDeletions: defineTable({ user: v.number() }).index("by_user", [
+    "user",
+  ]),
   links: defineTable({
     user: v.number(),
     login: v.string(),
@@ -122,6 +129,7 @@ export default defineSchema({
     village: v.optional(village),
     appearance: v.optional(appearance),
     sentAt: v.optional(v.array(v.number())),
+    blocked: v.optional(v.array(player)),
     declined: v.optional(
       v.array(v.object({ sender: v.number(), until: v.number() })),
     ),
@@ -132,6 +140,7 @@ export default defineSchema({
     .index("by_user", ["user"])
     .index("by_watching", ["watchingUntil"])
     .index("by_public_check", ["publicChecked"])
+    .index("by_score", ["publicDays", "publicChecked"])
     .index("by_lookup", ["lookupName"]),
   runs: defineTable({
     ...runRules,

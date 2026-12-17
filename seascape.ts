@@ -523,7 +523,10 @@ export function position(i: number, village: Village) {
     Math.floor(y + Math.sin(village.seed + i) * 4),
   ];
 }
-export function seascape(canvas: HTMLCanvasElement) {
+export function seascape(
+  canvas: HTMLCanvasElement,
+  tile = document.createElement("canvas"),
+) {
   let c = canvas.getContext("2d")!;
   const H = canvas.height,
     W = canvas.width;
@@ -964,7 +967,6 @@ export function seascape(canvas: HTMLCanvasElement) {
       r(x - 22 + i, y + i, 45 - i * 2, 1, i === 1 || i === 6 ? gold : wood);
     for (let i = -13; i < 15; i += 5) r(x + i, y + 3, 2, 2, "#ffed8d");
   }
-  const tile = document.createElement("canvas");
   tile.width = 248;
   tile.height = 154;
   function island(x: number, y: number, scale: number, village: Village) {

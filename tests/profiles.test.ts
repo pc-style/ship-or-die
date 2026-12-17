@@ -178,6 +178,15 @@ it("only refreshes linked badges and still serves cached public snapshots", asyn
       user: i + 1,
       grant: "test",
     });
+    expect(
+      (
+        await db.mutation(api.profiles.claim, {
+          ...args,
+          login,
+          visitor: "preview",
+        })
+      ).lease,
+    ).toBeUndefined();
     expect(!!(await badge(login)).lease).toBe(i < 3);
   }
 });
