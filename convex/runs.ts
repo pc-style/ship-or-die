@@ -510,6 +510,13 @@ export const purgeAccount = internalMutation({
       for (const run of page.page) {
         const member = run.players.find((p) => p.id === user);
         if (!member) continue;
+        const membership = await ctx.db
+          .query("runMembers")
+          .withIndex("by_user_run", (q) =>
+            q.eq("user", user).eq("run", run._id),
+          )
+          .unique();
+        if (membership) await ctx.db.delete(membership._id);
         logins.add(member.login);
         const players = run.players.filter((p) => p.id !== user);
         if (players.length) await ctx.db.patch(run._id, { players });
@@ -703,6 +710,118 @@ export const tracking = query({
     return work;
   },
 });
+function legacyRuns(ctx: QueryCtx) {
+  return ctx.db
+    .query("runs")
+    .withIndex("by_indexed", (q) =>
+      q.eq("indexed", undefined).eq("practice", false),
+    );
+}
+
+export const indexRuns = internalMutation({
+  args: {},
+  handler: async (ctx): Promise<void> => {
+    const batch = await legacyRuns(ctx).take(50);
+    for (const run of batch) {
+      for (const p of run.players)
+        await ctx.db.insert("runMembers", { user: p.id, run: run._id });
+      await ctx.db.patch(run._id, { indexed: true });
+    }
+    if (batch.length === 50)
+      await ctx.scheduler.runAfter(0, internal.runs.indexRuns, {});
+  },
+});
+
+export const mine = query({
+  args: {
+    ...accountArgs,
+    session: runSession,
+    before: v.optional(v.number()),
+    asOf: v.optional(v.number()),
+  },
+  handler: async (ctx, { serverKey, user, session, before, asOf }) => {
+    authorize(serverKey);
+    await checkSession(ctx, user, session);
+    const links = await ctx.db
+      .query("runMembers")
+      .withIndex("by_user_run", (q) => q.eq("user", user))
+      .collect();
+    const runs = await Promise.all(links.map((link) => ctx.db.get(link.run)));
+    // Keep pre-deploy lobbies visible while the membership index catches up.
+    const legacy = await legacyRuns(ctx).take(51);
+    runs.push(...legacy);
+    const now = Math.max(Date.now(), asOf ?? 0);
+    const page = runs
+      .filter((run) => run !== null)
+      .filter(
+        (run) =>
+          !run.practice &&
+          (before === undefined || run._creationTime < before) &&
+          run.players.some((p) => p.id === user),
+      )
+      .sort((a, b) => b._creationTime - a._creationTime);
+    const size = 10;
+    let refreshAt = now + 50000;
+    const results = [];
+    for (const run of page.slice(0, size)) {
+      const { name, code, mode, days, capacity, players, start } = run;
+      const base = {
+        name,
+        code,
+        mode,
+        days,
+        capacity,
+        count: players.length,
+        host: players[0].login,
+        hosting: players[0].id === user,
+        created: run._creationTime,
+      };
+      if (start === null) {
+        results.push({ ...base, score: null });
+        continue;
+      }
+      const credits = await ctx.db
+        .query("credits")
+        .withIndex("by_run_pr", (q) => q.eq("run", run._id))
+        .collect();
+      const { rows, end, finished, closing } = standings(
+        { ...run, start },
+        credits.map((c) => c.pull),
+        now,
+      );
+      const { rank, prs, stage, outOn } = rows.find((r) => r.id === user)!;
+      if (!finished) {
+        const nextDay =
+          start + (Math.floor((now - start) / period) + 1) * period;
+        refreshAt = Math.min(
+          refreshAt,
+          closing === null ? nextDay : closing + settlement,
+        );
+      }
+      results.push({
+        ...base,
+        score: {
+          rank,
+          prs,
+          stage,
+          outOn,
+          end,
+          finished,
+          closing,
+          winners: rows.filter((r) => r.rank === 1).map((r) => r.login),
+        },
+      });
+    }
+    return {
+      now,
+      refreshAt,
+      runs: results,
+      more: page.length > size,
+      indexing: legacy.length > 50,
+    };
+  },
+});
+
 export const get = query({
   args: apiArgs,
   handler: async (ctx, args) => {
@@ -758,14 +877,16 @@ export const create = mutation({
       reject("Use a minimum between 0 and 100,000 lines.");
     if (host.id <= 0) reject("Use the correct account for this run.");
     const code = crypto.randomUUID();
-    await ctx.db.insert("runs", {
+    const run = await ctx.db.insert("runs", {
       ...rules,
       code,
       players: [host],
+      indexed: true,
       start: null,
       practice: false,
       offset: 0,
     });
+    await ctx.db.insert("runMembers", { user: host.id, run });
     return code;
   },
 });
@@ -782,6 +903,8 @@ export const join = mutation({
     if (run.start !== null) reject("This run has already started.");
     if (run.players.length >= run.capacity) reject("All spots are taken.");
     await ctx.db.patch(run._id, { players: [...run.players, args.player] });
+    if (run.indexed)
+      await ctx.db.insert("runMembers", { user: args.player.id, run: run._id });
   },
 });
 

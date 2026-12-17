@@ -348,50 +348,75 @@ export function runApi(db: ConvexHttpClient, serverKey: string) {
   });
   router.get("/:code/live", (req, res) => {
     const ocean = req.params.code === "friends";
+    const mine = req.params.code === "mine";
     const user = identity(req);
+    if (mine && !user) return res.sendStatus(401);
+    const before = z.coerce
+      .number()
+      .positive()
+      .safeParse(req.query.before).data;
     if (ocean && (!user || !req.signedCookies.github.oauth))
       return res.sendStatus(401);
     res.set({
       "Content-Type": "text/event-stream",
-      "Cache-Control": "no-cache, no-transform",
+      "Cache-Control": "private, no-store, no-transform",
       "X-Accel-Buffering": "no",
     });
     res.flushHeaders();
     const live = new ConvexClient(process.env.VITE_CONVEX_URL!);
     // Recheck the current session on each read instead of streaming a private list on an old cookie.
     const unsubscribe =
-      ocean && user
+      mine && user
         ? live.onUpdate(
-            api.runs.friends,
+            api.runs.mine,
             {
               serverKey,
               user: user.id,
-              session: req.signedCookies.github.session,
+              session: req.signedCookies.github.session ?? null,
+              before,
+              asOf: Date.now(),
             },
-            () => {
-              if (!res.writableEnded && !res.destroyed)
-                res.write("data: changed\n\n");
+            (data) => {
+              if (!res.writableEnded && !res.destroyed && identity(req))
+                res.write(
+                  `data: ${JSON.stringify({ ...data, user: user.id, origin: process.env.APP_ORIGIN })}\n\n`,
+                );
             },
             () => res.end(),
           )
-        : live.onUpdate(
-            api.runs.get,
-            { serverKey, code: req.params.code },
-            (run) => {
-              if (res.writableEnded || res.destroyed) return;
-              const viewer = identity(req);
-              res.write(
-                `data: ${JSON.stringify({ run, viewer, origin: process.env.APP_ORIGIN, now: Date.now() })}\n\n`,
-              );
-            },
-            () => res.end(),
-          );
+        : ocean && user
+          ? live.onUpdate(
+              api.runs.friends,
+              {
+                serverKey,
+                user: user.id,
+                session: req.signedCookies.github.session,
+              },
+              () => {
+                if (!res.writableEnded && !res.destroyed)
+                  res.write("data: changed\n\n");
+              },
+              () => res.end(),
+            )
+          : live.onUpdate(
+              api.runs.get,
+              { serverKey, code: req.params.code },
+              (run) => {
+                if (res.writableEnded || res.destroyed) return;
+                const viewer = identity(req);
+                res.write(
+                  `data: ${JSON.stringify({ run, viewer, origin: process.env.APP_ORIGIN, now: Date.now() })}\n\n`,
+                );
+              },
+              () => res.end(),
+            );
     const heartbeat = setInterval(() => {
       if (!res.writableEnded && !res.destroyed) res.write(": keepalive\n\n");
     }, 15000);
-    const expiry = process.env.VERCEL
-      ? setTimeout(() => res.end("event: renew\ndata: {}\n\n"), 50000)
-      : undefined;
+    const expiry =
+      process.env.VERCEL || mine
+        ? setTimeout(() => res.end("event: renew\ndata: {}\n\n"), 50000)
+        : undefined;
     res.on("close", () => {
       clearTimeout(expiry);
       clearInterval(heartbeat);

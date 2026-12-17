@@ -147,11 +147,17 @@ export default defineSchema({
     practice: v.boolean(),
     code: v.string(),
     players: v.array(player),
+    indexed: v.optional(v.literal(true)),
     start: v.union(v.null(), v.number()),
     offset: v.number(),
   })
     .index("by_code", ["code"])
+    .index("by_indexed", ["indexed", "practice"])
     .index("by_active", ["practice", "start"]),
+  runMembers: defineTable({
+    user: v.number(),
+    run: v.id("runs"),
+  }).index("by_user_run", ["user", "run"]),
   credits: defineTable({
     run: v.id("runs"),
     pull,

@@ -301,7 +301,7 @@ function Solo() {
           Ship or Die
         </a>
         <section>
-          <a href="/runs">New run</a>
+          <a href="/runs">Compete</a>
         </section>
       </header>
       <main className="setup">
