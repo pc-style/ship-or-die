@@ -47,7 +47,7 @@ it("proves the gist owner from GitHub's record, not the link, with the read toke
   );
   const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
   expect(url).toBe("https://api.github.com/gists/abc123");
-  expect(init.redirect).toBe("error");
+  expect(init.redirect).toBe("manual");
   expect(init.headers).toHaveProperty("Authorization", "Bearer public-read");
 });
 
@@ -157,6 +157,24 @@ function pull(overrides: object = {}, repo: object = {}) {
 }
 const prPath = "repos/acme/rocket/pulls/42";
 const prUrl = "https://github.com/acme/rocket/pull/42";
+
+it("follows only a GitHub repository rename for the same pull request", async () => {
+  const target = "repositories/9001/pulls/42";
+  const fetch = github({
+    [prPath]: () => Response.redirect(`https://api.github.com/${target}`, 301),
+    [target]: () => Response.json(pull({}, { full_name: "acme/renamed" })),
+  });
+  expect(await verifyPull(prUrl)).toHaveProperty("repo", "acme/renamed");
+  expect(fetch).toHaveBeenCalledTimes(2);
+  for (const url of [
+    `https://example.org/${target}`,
+    `https://api.github.com/${target}0`,
+  ]) {
+    const blocked = github({ [prPath]: () => Response.redirect(url, 301) });
+    await expect(verifyPull(prUrl)).rejects.toThrow(RaceProofError);
+    expect(blocked).toHaveBeenCalledTimes(1);
+  }
+});
 
 it("returns a merged public pull request with stable IDs and changed lines", async () => {
   const fetch = github({
