@@ -1,4 +1,5 @@
 import express from "express";
+import { rateLimit } from "express-rate-limit";
 import cookies from "cookie-parser";
 import { randomBytes, createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -16,6 +17,17 @@ import { profileApi } from "./profileApi.ts";
 const serverKey = z.string().min(32).parse(process.env.SERVER_KEY);
 const db = new ConvexHttpClient(process.env.VITE_CONVEX_URL!);
 const app = express();
+// Only the Vercel edge rewrites forwarded addresses on the hosted app.
+if (process.env.VERCEL) app.set("trust proxy", 1);
+app.use(
+  rateLimit({
+    windowMs: 60_000,
+    limit: 240,
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+    message: { error: "Too many requests. Try again in a minute." },
+  }),
+);
 app.use(express.static("dist"));
 app.use(
   "/api",
@@ -75,7 +87,7 @@ app.post("/api/projects", async (req, res) => {
     signed: true,
     httpOnly: true,
     sameSite: "lax" as const,
-    secure: req.secure || req.get("x-forwarded-proto") === "https",
+    secure: true,
     maxAge: 31536000000,
   };
   res.cookie(`edit-${slug}`, token, {

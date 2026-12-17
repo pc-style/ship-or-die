@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { publicGitHub } from "./githubPublic.ts";
 
 /** A failed GitHub check. Its message is safe to show the player. */
 export class RaceProofError extends Error {
@@ -10,19 +11,13 @@ function fail(message: string): never {
 }
 const UNAVAILABLE = "GitHub is unavailable. Try again later.";
 
-async function github(path: string, missing: string): Promise<unknown> {
-  const token = process.env.GITHUB_PUBLIC_READ_TOKEN;
+async function github(
+  path: (string | number)[],
+  missing: string,
+): Promise<unknown> {
   let response: Response;
   try {
-    response = await fetch(`https://api.github.com/${path}`, {
-      headers: {
-        "User-Agent": "Ship-or-Die",
-        Accept: "application/vnd.github+json",
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
-      signal: AbortSignal.timeout(8000),
-      redirect: "follow",
-    });
+    response = await publicGitHub(...path);
   } catch {
     fail(UNAVAILABLE);
   }
@@ -91,7 +86,7 @@ export async function verifyGist(url: string, challenge: string) {
   const data = parse(
     gist,
     await github(
-      `gists/${match[1].toLowerCase()}`,
+      ["gists", match[1].toLowerCase()],
       "No public gist found at that link.",
     ),
   );
@@ -143,7 +138,7 @@ export async function verifyPull(url: string) {
   const missing = "No public pull request found at that link.";
   const data = parse(
     pull,
-    await github(`repos/${owner}/${name}/pulls/${number}`, missing),
+    await github(["repos", owner, name, "pulls", number], missing),
   );
   const target = data.base.repo;
   if (data.number !== Number(number)) fail(UNAVAILABLE);
@@ -158,7 +153,7 @@ export async function verifyPull(url: string) {
   if (!defaultBranch) {
     const current = parse(
       repository,
-      await github(`repositories/${target.id}`, missing),
+      await github(["repositories", target.id], missing),
     );
     if (current.id !== target.id || !current.default_branch) fail(UNAVAILABLE);
     if (!isPublic(current)) fail(PRIVATE);

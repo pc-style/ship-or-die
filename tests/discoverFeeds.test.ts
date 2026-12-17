@@ -36,6 +36,14 @@ function rss(
 const weekly = (weeks: number) =>
   Array.from({ length: weeks }, (_, i) => ({ daysAgo: 1 + i * 7 }));
 
+it("keeps malformed markup out of the feed title", () => {
+  const xml = rss(weekly(13), "<![CDATA[<b>Acme</b> Changelog <unfinished]]>");
+  const result = evaluate(xml, "https://acme.dev/rss", "acme.dev", 50, now);
+  expect(result.title).toContain("Acme");
+  expect(result.title).not.toMatch(/[<>]/);
+  expect(result.channel).toBe("changelog");
+});
+
 it("keeps advertised feeds on the vendor's domain only", () => {
   const html = `<head>
     <link rel="alternate" type="application/rss+xml" href="/changelog/rss.xml">
