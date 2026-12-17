@@ -1,0 +1,389 @@
+import {
+  createCipheriv,
+  createDecipheriv,
+  createHash,
+  createHmac,
+  randomBytes,
+} from "node:crypto";
+import { ConvexError } from "convex/values";
+import type { ConvexHttpClient } from "convex/browser";
+import type { FunctionReturnType } from "convex/server";
+import { z } from "zod";
+import { api } from "./convex/_generated/api.js";
+import { period } from "./standings.ts";
+
+export const configured = () =>
+  Boolean(
+    process.env.GITHUB_CLIENT_ID &&
+    process.env.GITHUB_CLIENT_SECRET &&
+    process.env.APP_ORIGIN,
+  );
+const callback = () =>
+  new URL("/api/runs/github/callback", process.env.APP_ORIGIN).href;
+export const fingerprint = (key: string, id: number) =>
+  createHmac("sha256", key).update(`pull:${id}`).digest("hex");
+const token = z.object({
+  access_token: z.string().startsWith("ghu_"),
+  refresh_token: z.string().optional(),
+  expires_in: z.number().optional(),
+});
+type Grant = { access: string; refresh?: string; expires?: number };
+type Job = FunctionReturnType<typeof api.runs.tracking>[number];
+
+async function github(endpoint: string, body?: object, access?: string) {
+  const response = await fetch(endpoint, {
+    method: body ? "POST" : "GET",
+    headers: {
+      "User-Agent": "Ship-or-Die",
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      ...(access ? { Authorization: `Bearer ${access}` } : {}),
+    },
+    body: body ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(10000),
+    redirect: "error",
+  });
+  if (!response.ok) throw new Error("GitHub request failed");
+  return response.json();
+}
+async function exchange(fields: Record<string, string>): Promise<Grant> {
+  const data = token.parse(
+    await github("https://github.com/login/oauth/access_token", {
+      client_id: process.env.GITHUB_CLIENT_ID,
+      client_secret: process.env.GITHUB_CLIENT_SECRET,
+      ...fields,
+    }),
+  );
+  return {
+    access: data.access_token,
+    refresh: data.refresh_token,
+    expires: data.expires_in ? Date.now() + data.expires_in * 1000 : undefined,
+  };
+}
+function key(secret: string) {
+  return createHmac("sha256", secret).update("github-grants-v1").digest();
+}
+function seal(secret: string, user: number, grant: Grant) {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", key(secret), iv);
+  cipher.setAAD(Buffer.from(String(user)));
+  const data = Buffer.concat([
+    cipher.update(JSON.stringify(grant)),
+    cipher.final(),
+  ]);
+  return Buffer.concat([iv, cipher.getAuthTag(), data]).toString("base64url");
+}
+function open(secret: string, job: Job): Grant {
+  const buffer = Buffer.from(job.grant, "base64url");
+  const cipher = createDecipheriv(
+    "aes-256-gcm",
+    key(secret),
+    buffer.subarray(0, 12),
+  );
+  cipher.setAAD(Buffer.from(String(job.user)));
+  cipher.setAuthTag(buffer.subarray(12, 28));
+  return JSON.parse(
+    Buffer.concat([
+      cipher.update(buffer.subarray(28)),
+      cipher.final(),
+    ]).toString(),
+  );
+}
+export function authorization() {
+  const state = randomBytes(32).toString("base64url");
+  const verifier = randomBytes(48).toString("base64url");
+  const params = new URLSearchParams({
+    client_id: process.env.GITHUB_CLIENT_ID!,
+    state,
+    redirect_uri: callback(),
+    code_challenge_method: "S256",
+    code_challenge: createHash("sha256").update(verifier).digest("base64url"),
+  });
+  return {
+    state,
+    verifier,
+    url: `https://github.com/login/oauth/authorize?${params}`,
+  };
+}
+export async function authenticate(
+  secret: string,
+  code: string,
+  verifier: string,
+) {
+  const grant = await exchange({
+    code,
+    code_verifier: verifier,
+    redirect_uri: callback(),
+  });
+  const { id, login } = z
+    .object({
+      id: z.int().positive(),
+      login: z.string().regex(/^[\w-]+$/),
+      type: z.literal("User"),
+    })
+    .parse(
+      await github("https://api.github.com/user", undefined, grant.access),
+    );
+  return { player: { id, login }, grant: seal(secret, id, grant) };
+}
+
+const page = z.object({
+  data: z.object({
+    viewer: z.object({ databaseId: z.int() }),
+    search: z.object({
+      issueCount: z.number(),
+      pageInfo: z.object({
+        hasNextPage: z.boolean(),
+        endCursor: z.string().nullable(),
+      }),
+      nodes: z.array(
+        z
+          .object({
+            fullDatabaseId: z.coerce.number().int().positive(),
+            merged: z.boolean(),
+            mergedAt: z.string().nullable(),
+            author: z
+              .object({
+                __typename: z.string(),
+                databaseId: z.int().optional(),
+                login: z.string(),
+              })
+              .nullable(),
+            baseRefName: z.string(),
+            additions: z.int().nonnegative(),
+            deletions: z.int().nonnegative(),
+            number: z.int().optional(),
+            repository: z.object({
+              visibility: z.string(),
+              defaultBranchRef: z.object({ name: z.string() }).nullable(),
+              databaseId: z.int().optional(),
+              nameWithOwner: z.string().optional(),
+            }),
+          })
+          .nullable(),
+      ),
+    }),
+  }),
+});
+
+// Separate searches so the private response never contains a name, number, title or URL.
+export async function* merges(
+  access: string,
+  user: number,
+  since: number,
+  privateOnly: boolean,
+  secret: string,
+  publicAuthor?: string,
+) {
+  const query = `query($q:String!, $cursor:String){viewer{databaseId} search(type:ISSUE,query:$q,first:100,after:$cursor){issueCount pageInfo{hasNextPage endCursor} nodes{... on PullRequest{
+    fullDatabaseId merged mergedAt author{__typename login ... on User{databaseId}} baseRefName additions deletions ${privateOnly ? "" : "number"}
+    repository{visibility defaultBranchRef{name} ${privateOnly ? "" : "databaseId nameWithOwner"}}
+  }}}}`;
+  const q = `is:pr is:merged author:${publicAuthor ?? "@me"} is:${privateOnly ? "private" : "public"} merged:>=${new Date(since).toISOString().slice(0, 19)}Z sort:updated-desc`;
+  let cursor: string | null = null;
+  do {
+    const raw = await github(
+      "https://api.github.com/graphql",
+      { query, variables: { q, cursor } },
+      access,
+    );
+    const { viewer, search } = page.parse(raw).data;
+    if (!publicAuthor && viewer.databaseId !== user)
+      throw new Error("Account changed");
+    for (const node of search.nodes) {
+      if (
+        !node?.merged ||
+        !node.mergedAt ||
+        node.author?.__typename !== "User" ||
+        node.author.databaseId !== user ||
+        /\[bot\]$/i.test(node.author.login)
+      )
+        continue;
+      const repo = node.repository;
+      const mergedAt = Date.parse(node.mergedAt);
+      if (
+        !Number.isFinite(mergedAt) ||
+        mergedAt < since ||
+        (!publicAuthor && repo.defaultBranchRef?.name !== node.baseRefName) ||
+        repo.visibility !== (privateOnly ? "PRIVATE" : "PUBLIC")
+      )
+        continue;
+      if (
+        !privateOnly &&
+        (!repo.databaseId || !repo.nameWithOwner || !node.number)
+      )
+        continue;
+      const hash = fingerprint(secret, node.fullDatabaseId);
+      yield {
+        fingerprint: hash,
+        proof: {
+          id: privateOnly ? hash : node.fullDatabaseId,
+          authorId: user,
+          mergedAt,
+          lines: node.additions + node.deletions,
+          repoId: privateOnly ? 0 : repo.databaseId!,
+          repo: privateOnly ? "" : repo.nameWithOwner!.toLowerCase(),
+          number: privateOnly ? 0 : node.number!,
+        },
+      };
+    }
+    if (raw.errors?.length) throw new Error("Incomplete GitHub results");
+    cursor = search.pageInfo.hasNextPage ? search.pageInfo.endCursor : null;
+    if (!cursor && search.issueCount > 1000)
+      throw new Error("GitHub search limit");
+  } while (cursor);
+}
+
+async function syncAccount(db: ConvexHttpClient, serverKey: string, job: Job) {
+  const { user, runs } = job;
+  let previous = job.grant;
+  let failed = false;
+  try {
+    let grant = open(serverKey, job);
+    if (grant.expires && grant.expires < Date.now() + 120000) {
+      if (!grant.refresh) throw new Error("Reconnect");
+      if (
+        !(await db.mutation(api.runs.claimRefresh, {
+          serverKey,
+          user,
+          previous,
+        }))
+      )
+        return;
+      grant = await exchange({
+        grant_type: "refresh_token",
+        refresh_token: grant.refresh,
+      });
+      const updated = seal(serverKey, user, grant);
+      const save = () =>
+        db.mutation(api.runs.checked, {
+          serverKey,
+          user,
+          previous,
+          grant: updated,
+          failed: false,
+        });
+      // Retrying the conditional write is safe; repeating the exchange isn't.
+      await save().catch(save);
+      previous = updated;
+    }
+    const start = Math.min(...runs.map((r) => r.start));
+    for (const privateOnly of job.privateSince ? [false, true] : [false]) {
+      try {
+        const since = privateOnly ? Math.max(start, job.privateSince!) : start;
+        for await (const { proof, fingerprint } of merges(
+          grant.access,
+          user,
+          since,
+          privateOnly,
+          serverKey,
+        )) {
+          for (const run of runs) {
+            if (
+              proof.mergedAt < run.start ||
+              proof.mergedAt >= run.until ||
+              proof.lines < run.minimum ||
+              run.known.includes(proof.id) ||
+              run.known.includes(fingerprint)
+            )
+              continue;
+            try {
+              await db.mutation(api.runs.record, {
+                serverKey,
+                code: run.code,
+                user,
+                proof,
+                autoLink: job._id,
+                fingerprint,
+              });
+            } catch (e) {
+              if (!(e instanceof ConvexError)) throw e;
+              // A manual post or deadline can win the race with the search.
+              if (
+                !/already counts|over|eliminated|before the deadline|ahead of the run clock|Private credit is disabled|Account disconnected/.test(
+                  e.data.message,
+                )
+              )
+                failed = true;
+            }
+          }
+        }
+      } catch {
+        // A capped public search must not block private credit before settlement.
+        failed = true;
+      }
+    }
+  } catch {
+    failed = true;
+  }
+  await db.mutation(api.runs.checked, {
+    serverKey,
+    user,
+    previous,
+    failed,
+  });
+}
+// Watching an island must never use the friend's grant or change their run sync status.
+async function syncOcean(db: ConvexHttpClient, serverKey: string, job: Job) {
+  const now = Date.now();
+  const recent = new Map<number, NonNullable<Job["recentShips"]>[number]>();
+  try {
+    const token = process.env.GITHUB_PUBLIC_READ_TOKEN;
+    if (!token) throw new Error("Missing public read token");
+    for await (const { proof } of merges(
+      token,
+      job.user,
+      now - period,
+      false,
+      serverKey,
+      job.login,
+    )) {
+      const { id, repo, number, mergedAt } = proof;
+      if (typeof id === "number" && mergedAt > now - period && mergedAt <= now)
+        recent.set(id, { id, repo, number, mergedAt });
+    }
+  } catch {
+    // Discard even partially read results when visibility cannot be verified.
+    await db.mutation(api.runs.updateShips, {
+      serverKey,
+      linkId: job._id,
+      checked: now,
+    });
+    return;
+  }
+  await db.mutation(api.runs.updateShips, {
+    serverKey,
+    linkId: job._id,
+    checked: now,
+    ships: [...recent.values()]
+      .sort((a, b) => b.mergedAt - a.mergedAt || b.id - a.id)
+      .slice(0, 5),
+  });
+}
+export function tracker(db: ConvexHttpClient, serverKey: string) {
+  const active = new Map<number, Promise<void>>();
+  return async (user?: number) => {
+    const jobs = await db.query(api.runs.tracking, {
+      serverKey,
+      now: Date.now(),
+      user,
+    });
+    for (let i = 0; i < jobs.length; i += 8)
+      await Promise.all(
+        jobs.slice(i, i + 8).map((job) => {
+          if (job.runs.length && !active.has(job.user))
+            active.set(
+              job.user,
+              syncAccount(db, serverKey, job).finally(() =>
+                active.delete(job.user),
+              ),
+            );
+          return Promise.all([
+            active.get(job.user),
+            job.watched && syncOcean(db, serverKey, job),
+          ]);
+        }),
+      );
+    return jobs.length;
+  };
+}

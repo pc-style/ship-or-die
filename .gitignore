@@ -1,0 +1,17 @@
+.amp/
+.convex/
+.env*
+node_modules/
+dist/
+backend/
+.vercel/
+.agents/
+/CLAUDE.md
+/hackathon.md
+*.pem
+*.key
+*.p12
+*.log
+.npmrc
+coverage/
+.DS_Store

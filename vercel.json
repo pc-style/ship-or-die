@@ -1,0 +1,17 @@
+{
+  "framework": "vite",
+  "trailingSlash": false,
+  "buildCommand": "if [ \"$VERCEL_ENV\" = preview ]; then set -- --preview-name ship-or-die-review; else set --; fi; npx convex deploy \"$@\" --cmd-url-env-var-name VITE_CONVEX_URL --cmd 'npm run build && node build-server.mjs'",
+  "outputDirectory": "dist",
+  "functions": {
+    "api/index.mjs": { "includeFiles": "dist/index.html", "maxDuration": 60 }
+  },
+  "rewrites": [
+    { "source": "/api/:path*", "destination": "/api/index" },
+    { "source": "/p/:path*", "destination": "/api/index" },
+    { "source": "/@:login", "destination": "/index.html" },
+    { "source": "/runs/:path*", "destination": "/index.html" },
+    { "source": "/startups/:id", "destination": "/index.html" },
+    { "source": "/:page(solo|island|startups|ocean)", "destination": "/index.html" }
+  ]
+}

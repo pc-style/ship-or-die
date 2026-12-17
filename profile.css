@@ -1,0 +1,60 @@
+.personal.profile {
+  .calendar {
+    display: grid;
+    grid-auto-flow: column;
+    grid-template-rows: repeat(7, 1fr);
+    gap: 4px;
+    margin: 16px 0;
+  }
+  .calendar span {
+    height: 17px;
+    background: #e8e8de;
+    border-radius: 3px;
+  }
+  .calendar [data-level="1"] {
+    background: #aed082;
+  }
+  .calendar [data-level="2"] {
+    background: #6da749;
+  }
+  .calendar [data-level="3"] {
+    background: #347036;
+  }
+  .calendar .partial {
+    background-image: repeating-linear-gradient(
+      135deg,
+      transparent 0 4px,
+      #756e6366 4px 6px
+    );
+  }
+  li span {
+    display: block;
+    margin-top: 3px;
+  }
+  li b {
+    white-space: nowrap;
+  }
+  ul {
+    margin-top: 12px;
+  }
+  .tools,
+  .island-challenge {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin: 14px 0;
+  }
+  .island-challenge {
+    border-top: 1px solid #dedfd3;
+    padding-top: 18px;
+  }
+  .island-challenge p {
+    flex: 1 1 220px;
+    margin: 0;
+  }
+}
+.personal summary {
+  cursor: pointer;
+  font-weight: 620;
+}

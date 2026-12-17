@@ -1,0 +1,563 @@
+.village {
+  position: relative;
+}
+.contest .village button.customize {
+  position: absolute;
+  top: 12px;
+  right: max(4%, 12px);
+  background: #fcfbf7;
+  color: #183742;
+  box-shadow: 0 2px 0 #082b4640;
+}
+.contest .village button.customize:hover {
+  background: #fff3c5;
+}
+.island-paint {
+  width: min(92%, 440px);
+  margin: auto;
+  padding: 14px 0;
+  border-bottom: 1px solid #dedfd3;
+  font-size: 15px;
+}
+.profile:has(.island-paint) .island-challenge {
+  display: none;
+}
+.island-paint > div:not(.paint-panel),
+.reward-heading,
+.decorations {
+  display: flex;
+  align-items: center;
+}
+.paint-sections {
+  border-bottom: 1px solid #dedfd3;
+}
+.contest .paint-sections button {
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  font-size: 13px;
+  padding: 6px 0 10px;
+  border-radius: 0;
+  background: transparent;
+  color: #536568;
+}
+.contest .paint-sections button[aria-pressed="true"] {
+  box-shadow: inset 0 -3px #165c61;
+  color: #144e53;
+}
+.contest .paint-sections button:hover {
+  background: #ebf0e9;
+}
+.paint-panel {
+  min-height: 216px;
+  padding-top: 10px;
+}
+.swatches {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  align-items: center;
+  min-height: 68px;
+}
+.swatches strong {
+  grid-column: span 4;
+}
+.swatches small {
+  grid-column: span 4;
+}
+.island-paint small {
+  margin-left: auto;
+  color: #43555a;
+}
+.contest .island-paint .decorations {
+  gap: 6px;
+  margin-top: 8px;
+}
+.contest .island-paint .decorations:not(.trophies) {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+.contest .decorations button {
+  flex: 1;
+  justify-content: center;
+  padding: 0 4px;
+  background: #efeee8;
+  color: #34494c;
+}
+.contest .decorations button:hover {
+  background: #dce7df;
+}
+.contest .decorations button[aria-pressed="true"] {
+  background: #d0eee6;
+  color: #124c51;
+  box-shadow: inset 0 0 0 2px #266364;
+}
+.contest .island-paint .swatches button {
+  width: 100%;
+  height: 42px;
+  justify-content: center;
+  padding: 0;
+  background: none;
+  color: #244549;
+}
+.contest .swatches button:hover {
+  background: #e5efea;
+}
+.contest .swatches button[aria-pressed="true"]:has(svg) {
+  background: #d5efe4;
+  box-shadow: inset 0 0 0 2px #174c51;
+}
+.island-paint button span {
+  width: min(7.5vw, 32px);
+  height: min(7.5vw, 32px);
+  border-radius: 6px;
+  box-shadow:
+    inset 0 0 0 1px #10273b22,
+    inset 0 -3px #10273b20;
+}
+.island-paint button:hover span {
+  outline: 2px solid #b3c2c0;
+  outline-offset: 2px;
+}
+.island-paint button[aria-pressed="true"] span {
+  outline: 2px solid #183742;
+  outline-offset: 2px;
+}
+.reward-heading {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 14px;
+  font-weight: 700;
+}
+.island-paint .reward-heading small {
+  display: block;
+  font-size: 12px;
+  font-weight: 500;
+}
+.contest .trophies button {
+  flex-direction: column;
+  gap: 2px;
+  min-height: 60px;
+}
+.trophies b {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+}
+.island-paint .trophies small {
+  margin: 0;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  display: block;
+}
+.contest .trophies button:enabled[aria-pressed="false"] {
+  background: white;
+  box-shadow: inset 0 0 0 1px #5b8883;
+}
+.contest .trophies button:enabled[aria-pressed="false"]:hover {
+  background: #e5f5ef;
+}
+.contest .trophies button:disabled:not([aria-pressed="true"]) {
+  background: #efeee8;
+  cursor: default;
+  opacity: 1;
+}
+.paint-actions {
+  gap: 8px;
+  margin-top: 12px;
+}
+.contest .paint-actions button:first-child {
+  background: transparent;
+}
+.contest .paint-actions button:nth-child(2) {
+  margin-right: auto;
+  justify-content: center;
+}
+@media (max-width: 480px) {
+  .contest .paint-actions button {
+    padding-inline: 6px;
+    font-size: 13px;
+    gap: 4px;
+  }
+  .paint-actions {
+    gap: 4px;
+  }
+}
+@media (max-width: 360px) {
+  .paint-actions svg {
+    display: none;
+  }
+}
+.village:has(.island-paint) .seascape {
+  height: clamp(210px, min(66vw, calc(100svh - 460px)), 560px);
+}
+.personal.profile .horizon {
+  background: #fcfbf7;
+  padding: 0;
+}
+.profile .horizon header,
+.ocean-page header {
+  padding-block: 16px;
+}
+.profile .horizon header section,
+.ocean-page header section {
+  gap: 18px;
+  font-weight: 600;
+  font-size: 14px;
+}
+.profile .horizon header section a {
+  margin: 0;
+  max-width: 24vw;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.seascape {
+  position: relative;
+  isolation: isolate;
+  background: #96d7e2;
+  overflow: hidden;
+  height: clamp(230px, min(66vw, 51svh), 560px);
+}
+.seascape.map {
+  background: #258da3;
+  height: clamp(234px, min(73vw, 52svh), 600px);
+}
+.seascape canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+}
+.seascape .plot,
+.seascape .port {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  padding: 0;
+  display: block;
+  min-height: 0;
+  background: transparent;
+  border: 0;
+  outline-offset: 2px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.seascape .plot:hover {
+  background: #fff5b532;
+  outline: 1px dashed white;
+}
+.seascape .port {
+  width: 24%;
+  height: 24%;
+}
+.seascape .port span,
+.plot span {
+  position: absolute;
+  display: block;
+  bottom: 100%;
+  left: 50%;
+  transform: translate(-50%, -7px);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: min(31vw, 200px);
+  font-size: 13px;
+  line-height: 1.2;
+  font-weight: 700;
+  background: #103443;
+  color: white;
+  padding: 7px 11px;
+  border-radius: 7px;
+  box-shadow: 0 2px 0 #082b4650;
+  transition: transform 0.15s ease;
+  pointer-events: auto;
+}
+.seascape .port:hover span,
+.seascape .port:focus-visible span,
+.plot span {
+  background: #fff3c5;
+  color: #183742;
+  transform: translate(-50%, -10px);
+}
+.plot span {
+  pointer-events: none;
+}
+.ship-beacon {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  background: #ffd15f;
+  border-radius: 50%;
+  margin: 0 6px 2px 0;
+  box-shadow: 0 0 0 2px #f2b03344;
+}
+.fleet-ship {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid #dedfd3;
+  color: #536268;
+  overflow-wrap: anywhere;
+  font-size: 15px;
+}
+.fleet-ship time {
+  margin-left: auto;
+  white-space: nowrap;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.fleet-ship a {
+  font-weight: 650;
+  color: #145b6b;
+}
+.fleet-ship a:hover {
+  text-decoration: underline;
+}
+.ocean-page .fleet-ship .celebrate {
+  align-self: center;
+  flex: none;
+  justify-content: center;
+  width: 36px;
+  min-height: 36px;
+  padding: 0;
+  margin: -6px 0;
+  color: #145b6b;
+  background: #e7efeb;
+  border-radius: 9px;
+}
+.ocean-page .fleet-ship .celebrate:hover {
+  background: #ffe3a1;
+  color: #6a3d14;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fleet-ship .celebrate {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ship-beacon {
+    animation: flare 1.2s ease-out 2;
+  }
+  .fleet-ship:first-child {
+    animation: arrival 1.6s ease-out;
+  }
+}
+@keyframes flare {
+  to {
+    box-shadow: 0 0 0 8px transparent;
+  }
+}
+@keyframes arrival {
+  from {
+    background: #ffd15f50;
+  }
+}
+.village-bar,
+.switcher,
+.ocean-row,
+.ocean-page .friend,
+.ocean-page form {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  justify-content: space-between;
+}
+.village-bar {
+  width: min(90%, 580px);
+  margin: auto;
+  min-height: 91px;
+  padding: 13px 0;
+  flex-wrap: wrap;
+  row-gap: 3px;
+  border-bottom: 1px solid #dedfd3;
+}
+.village-bar input[type="range"] {
+  width: auto;
+  flex: 1;
+  min-width: 72px;
+  cursor: pointer;
+  accent-color: #14617a;
+  border: none;
+  background: none;
+  padding: 0;
+  margin: 0;
+  box-shadow: none;
+}
+.village-bar .recap {
+  width: 100%;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  font-size: 14px;
+}
+.village-bar .repo {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 17px;
+  font-weight: 720;
+}
+.village-bar .repo small {
+  display: block;
+  margin-top: 3px;
+  font-weight: 480;
+  font-size: 13px;
+  color: #516367;
+}
+.switcher {
+  gap: 2px;
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+  color: #43555a;
+}
+.switcher button {
+  padding: 9px;
+  justify-content: center;
+  min-width: 36px;
+}
+.github-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 15px;
+  border-radius: 9px;
+  background: #132f38;
+  color: white;
+  font-size: 14px;
+  font-weight: 650;
+}
+.github-link:before {
+  content: "";
+  background: center/contain no-repeat url("/github.svg");
+  filter: brightness(0) invert(1);
+  width: 18px;
+  height: 18px;
+}
+.ocean-page main {
+  margin-top: 22px;
+  width: min(90%, 680px);
+}
+.ocean-page h1,
+.ocean-page h2 {
+  margin: 0;
+  letter-spacing: -0.055em;
+}
+.ocean-page h1 {
+  font-size: clamp(23px, 4vw, 32px);
+}
+.ocean-page h2 {
+  font-size: 21px;
+}
+.ocean-page p {
+  color: #536268;
+  line-height: 1.5;
+  margin: 6px 0 14px;
+}
+.ocean-page form {
+  margin: 18px 0 26px;
+  padding: 5px 6px 5px 15px;
+  border: 1px solid #cbd2cd;
+  border-radius: 12px;
+  background: white;
+}
+.ocean-page form:focus-within {
+  outline: 2px solid #287886;
+}
+.ocean-page input {
+  font: inherit;
+  font-size: 16px;
+  min-width: 0;
+  flex: 1;
+  background: none;
+  border: none;
+  outline: none;
+  margin: 0;
+  padding: 0;
+  box-shadow: none;
+}
+.ocean-page .friend {
+  border-top: 1px solid #dedfd3;
+  gap: 3px;
+  padding: 10px 0;
+}
+.friend a {
+  margin-right: auto;
+  overflow-wrap: anywhere;
+  font-weight: 650;
+}
+.ocean-page h3 {
+  font-size: 15px;
+  margin: 22px 0 10px;
+  color: #536268;
+}
+@media (max-width: 640px) {
+  .profile .horizon header section,
+  .ocean-page header section {
+    gap: 12px;
+    font-size: 13px;
+  }
+  .profile .horizon header .brand,
+  .ocean-page .brand {
+    font-size: 16px;
+    gap: 6px;
+  }
+  .profile .horizon header img,
+  .ocean-page .brand img {
+    width: 26px;
+    height: 26px;
+  }
+  .profile .horizon header section a:last-child {
+    max-width: 18vw;
+  }
+  .seascape .port span,
+  .plot span {
+    font-size: 12px;
+    padding: 5px 8px;
+  }
+  .seascape .port span {
+    transform: translate(-50%, -3px);
+  }
+  .village-bar .repo {
+    flex-basis: 100%;
+    margin-bottom: 9px;
+  }
+  .village-bar {
+    min-height: 119px;
+    gap: 6px;
+  }
+  .village-bar .repo small {
+    font-size: 12px;
+  }
+  .village-bar .recap {
+    font-size: 13px;
+  }
+  .ocean-page button,
+  .village-bar button {
+    padding: 9px 10px;
+  }
+  .ocean-page form {
+    gap: 4px;
+  }
+  .ocean-page input::placeholder {
+    font-size: 13px;
+  }
+  .ocean-page h2 {
+    font-size: 18px;
+  }
+}
+@media (max-width: 380px) {
+  .profile .horizon header .brand {
+    font-size: 0;
+  }
+  .profile .horizon header .brand img {
+    width: 32px;
+    height: 32px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .seascape .port span {
+    transition: none;
+  }
+}
