@@ -1067,7 +1067,6 @@ export function seascape(
         r(x, 33, 3, 4, "#fff8ae");
       }
     }
-    if (decor?.statue) statue(-Math.round(w * 0.59), h + 17);
     if (decor?.buoy) {
       const y = 42 + sin(T * 2) * 2;
       oval(-98, y, 10, 1, "#d4fff0");
@@ -1122,40 +1121,76 @@ export function seascape(
     if (decor?.palms) {
       for (const side of [-1, 1]) palm(side * Math.round(w * 0.9), 4, side);
     }
+    // Buildings, villagers and props are drawn back-to-front by their base y,
+    // so a villager standing behind a house is hidden by it.
+    const layered: [number, () => void][] = [];
     for (const i of village.buildings) {
       const [x, y] = position(i, village);
-      house(x, y, i, p, color, decor);
-    }
-    if (village.appearance && !village.buildings.includes(1)) flag(0, 0, color);
-    if (decor?.garden) {
-      for (const side of [-1, 1]) {
-        for (let i = 15; i < w * 0.82; i += 10) {
-          drawSprite(
-            gardens[decor.garden],
-            side * i,
-            h * Math.sqrt(1 - (i / w) ** 2) - 2,
-            1,
-          );
-        }
-      }
+      layered.push([y, () => house(x, y, i, p, color, decor)]);
     }
     for (let j = 0; j < Math.min(6, d / 9); j++) {
       let xx = sin(T * 0.4 + j * 5) * w * 0.66,
         yy = 15 + sin(j + T * 0.5) * 4;
-      r(xx, yy - 4, 3, 5, "#443433");
-      r(xx, yy - 3, 3, 3, "#ffdbc0");
-      r(xx, yy, 3, 3, j % 2 ? "#317c9f" : "#db4731");
+      layered.push([
+        yy + 3,
+        () => {
+          r(xx, yy - 4, 3, 5, "#443433");
+          r(xx, yy - 3, 3, 3, "#ffdbc0");
+          r(xx, yy, 3, 3, j % 2 ? "#317c9f" : "#db4731");
+        },
+      ]);
+    }
+    if (decor?.tower) {
+      const art = towers[decor.tower],
+        x = w * 0.83;
+      layered.push([
+        11,
+        () => {
+          oval(x, 11, 9, 3, "#34283b66");
+          drawSprite(art, x, 11, 2);
+        },
+      ]);
+    }
+    if (decor?.garden) {
+      const garden = gardens[decor.garden];
+      for (const side of [-1, 1]) {
+        for (let i = 15; i < w * 0.82; i += 10) {
+          const y = h * Math.sqrt(1 - (i / w) ** 2) - 2;
+          layered.push([y, () => drawSprite(garden, side * i, y, 1)]);
+        }
+      }
     }
     if (decor?.lanterns) {
       for (const side of [-1, 1])
-        drawSprite(lantern, side * w * 0.47, h * 0.86, 2);
+        layered.push([
+          h * 0.86,
+          () => drawSprite(lantern, side * w * 0.47, h * 0.86, 2),
+        ]);
     }
-    if (decor?.tower) {
-      const x = w * 0.83;
-      oval(x, 11, 9, 3, "#34283b66");
-      drawSprite(towers[decor.tower], x, 11, 2);
+    if (decor?.cargo) {
+      const art = cargo[decor.cargo];
+      layered.push([h + 3, () => drawSprite(art, -w * 0.3, h + 3, 2)]);
     }
-    if (decor?.cargo) drawSprite(cargo[decor.cargo], -w * 0.3, h + 3, 2);
+    if (decor?.pet) {
+      const art = pets[decor.pet],
+        x = 4 + sin(T * 0.7) * w * 0.21;
+      layered.push([
+        h - 2,
+        () => {
+          oval(x, h - 2, 9, 2, "#38263769");
+          drawSprite(art, x, h - 2 - Math.abs(sin(T * 3)) * 2, 2);
+        },
+      ]);
+    }
+    // The statue stands in the water in front of the island.
+    if (decor?.statue) {
+      const x = -Math.round(w * 0.59);
+      layered.push([h + 17, () => statue(x, h + 17)]);
+    }
+    if (village.appearance && !village.buildings.includes(1))
+      layered.push([0, () => flag(0, 0, color)]);
+    layered.sort((a, b) => a[0] - b[0]);
+    for (const [, draw] of layered) draw();
     if (decor?.bunting) {
       for (const x of [-25, 25]) r(x, -49, 1, 49, "#533634");
       for (let x = -25; x <= 25; x++) {
@@ -1184,11 +1219,6 @@ export function seascape(
     }
     if (decor?.float)
       drawSprite(floats[decor.float], 60, 48 + sin(T * 2) * 2, 2);
-    if (decor?.pet) {
-      const x = 4 + sin(T * 0.7) * w * 0.21;
-      oval(x, h - 2, 9, 2, "#38263769");
-      drawSprite(pets[decor.pet], x, h - 2 - Math.abs(sin(T * 3)) * 2, 2);
-    }
     c.restore();
     c = out;
     c.imageSmoothingEnabled = scale < 1;
