@@ -75,6 +75,8 @@ export const claim = mutation({
       .withIndex("by_login", (q) => q.eq("login", login))
       .unique();
     const snapshot = row && row.expires > now ? row.snapshot : undefined;
+    if (args.visitor === "preview")
+      return { snapshot, stale: !row || row.freshUntil <= now };
     if (row && (row.freshUntil > now || row.leaseUntil > now))
       return {
         snapshot,

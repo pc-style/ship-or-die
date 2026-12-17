@@ -93,7 +93,8 @@ it("renders public stats and the saved village through the badge budget", async 
   const plain = await pixels(path);
   expect(plain.equals(await pixels(path))).toBe(false);
   expect(mutation).toHaveBeenCalledTimes(3);
-  for (const [, args] of mutation.mock.calls)
+  expect(mutation.mock.calls[0][1].visitor).toBe("preview");
+  for (const [, args] of mutation.mock.calls.slice(1))
     expect(args).toMatchObject({
       login: "Ada",
       visitor: "badge",

@@ -99,7 +99,7 @@ export function profileApi(db: ConvexHttpClient, serverKey: string) {
     res.json({ ok: true });
   });
   router.get("/:login/badge.svg", async (req, res) => {
-    const { activity, pending } = await read(req, req.params.login, true);
+    const { activity, pending } = await read(req, req.params.login, "badge");
     res.set({
       "Cache-Control": pending
         ? "no-store"
@@ -137,7 +137,7 @@ export function profileReader(db: ConvexHttpClient, serverKey: string) {
   return async function read(
     req: Request,
     login: string,
-    badgeOnly = false,
+    embed?: "badge" | "preview",
   ): Promise<Omit<Profile, "competition">> {
     const now = Date.now();
     if (!LOGIN.test(login))
@@ -150,13 +150,13 @@ export function profileReader(db: ConvexHttpClient, serverKey: string) {
         },
       };
     const key = visitor(req, serverKey);
-    const cookie = badgeOnly ? undefined : req.signedCookies.lookup;
+    const cookie = embed ? undefined : req.signedCookies.lookup;
     const verified = cookie?.visitor === key && cookie.expires > now;
     const authenticated = !!process.env.GITHUB_PUBLIC_READ_TOKEN;
     const claim = await db.mutation(api.profiles.claim, {
       serverKey,
       login,
-      visitor: badgeOnly ? "badge" : key,
+      visitor: embed ?? key,
       verified,
       authenticated,
     });

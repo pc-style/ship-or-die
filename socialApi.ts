@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { Router, type Response } from "express";
+import escape from "escape-html";
 import type { ConvexHttpClient } from "convex/browser";
 import { api } from "./convex/_generated/api.js";
 import { profileReader } from "./profileApi.ts";
@@ -23,15 +24,6 @@ const home: Card = {
   page: "/",
   image: "/api/og.png",
 };
-
-function escape(value: string) {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
-}
 
 function socialHtml(template: string, card: Card, origin: string) {
   const title = escape(card.title + (card === home ? "" : " · Ship or Die"));
@@ -70,11 +62,6 @@ export function socialApi(db: ConvexHttpClient, serverKey: string) {
       : "https://ship-or-die.pcstyle.dev");
 
   async function send(res: Response, card: Card, png: boolean, cache = true) {
-    const body = png
-      ? await (
-          await import("./socialImage.ts")
-        ).socialImage(card.title, card.caption, card.village)
-      : socialHtml(await readFile("dist/index.html", "utf8"), card, origin);
     res.set(
       "Cache-Control",
       cache
@@ -82,7 +69,14 @@ export function socialApi(db: ConvexHttpClient, serverKey: string) {
         : "no-store",
     );
     res.set("X-Content-Type-Options", "nosniff");
-    res.type(png ? "image/png" : "html").send(body);
+    if (png) {
+      const { socialImage } = await import("./socialImage.ts");
+      return res
+        .type("image/png")
+        .send(await socialImage(card.title, card.caption, card.village));
+    }
+    const template = await readFile("dist/index.html", "utf8");
+    return res.type("html").send(socialHtml(template, card, origin));
   }
 
   router.get(["/", home.image], (req, res) =>
@@ -103,8 +97,10 @@ export function socialApi(db: ConvexHttpClient, serverKey: string) {
         description: `Explore @${login}’s public GitHub activity on Ship or Die.`,
         caption: "Ship or Die · Public activity unavailable",
       };
-      // Embeds share the badge budget. They cannot initiate arbitrary cold GitHub lookups.
-      const result = await read(req, login, true).catch(() => null);
+      // Never delay the initial HTML response for GitHub. Linked embeds share the badge budget.
+      const result = await read(req, login, png ? "badge" : "preview").catch(
+        () => null,
+      );
       const a = result?.activity;
       if (!a || (a.status !== "active" && a.status !== "inactive")) {
         if (png && a?.status === "missing") return res.sendStatus(404);

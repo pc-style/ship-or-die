@@ -402,17 +402,29 @@ export const leaderboard = query({
   handler: async (ctx, { serverKey }) => {
     authorize(serverKey);
     const rows = [];
-    for await (const link of ctx.db
-      .query("links")
-      .withIndex("by_public_check", (q) =>
-        q.gt("publicChecked", Date.now() - period),
-      )) {
-      if (link.publicDays !== undefined)
-        rows.push({ login: link.login, days: link.publicDays });
+    const cutoff = Date.now() - period;
+    // Jump past stale scores in a single index seek, even when thousands are tied.
+    let ceiling = 91;
+    while (rows.length < 50) {
+      const best = await ctx.db
+        .query("links")
+        .withIndex("by_score", (q) => q.lt("publicDays", ceiling))
+        .order("desc")
+        .first();
+      if (best?.publicDays === undefined) break;
+      ceiling = best.publicDays;
+      const group = await ctx.db
+        .query("links")
+        .withIndex("by_score", (q) =>
+          q.eq("publicDays", ceiling).gt("publicChecked", cutoff),
+        )
+        .order("desc")
+        .take(50 - rows.length);
+      for (const { login } of group) rows.push({ login, days: ceiling });
     }
-    return rows
-      .sort((a, b) => b.days - a.days || a.login.localeCompare(b.login))
-      .slice(0, 50);
+    return rows.sort(
+      (a, b) => b.days - a.days || a.login.localeCompare(b.login),
+    );
   },
 });
 export const account = query({
