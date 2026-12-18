@@ -747,7 +747,6 @@ export function seascape(
     c.save();
     c.translate(f(x), f(y));
     c.scale(s, s);
-    oval(3, 0, 8, 2, "#3d773f");
     r(-1, -12, 3, 13, "#73422f");
     r(-1, -9, 1, 9, "#de9456");
     let colors =
@@ -896,7 +895,6 @@ export function seascape(
     c.restore();
   }
   function palm(x: number, y: number, side: number) {
-    oval(x, y, 6, 2, "#376348");
     for (let j = 0; j < 29; j++) {
       const bend = side * 8 * (1 - cos(j / 18));
       r(x + bend - 2, y - j, 5, 1, "#563335");
@@ -1097,37 +1095,57 @@ export function seascape(
           i % 6 < 3 ? "#ef4132" : "#ffcf53",
         );
     }
+    // Paint ground patches first, then sort upright sprites by their feet.
+    const layered: [number, () => void][] = [];
+    const plots = village.buildings.map((i) => {
+      const [x, y] = position(i, village);
+      const radius = i === 1 ? 20 : 15;
+      oval(x + 3, y, radius, 4, "#47783c");
+      layered.push([y, () => house(x, y, i, p, color, decor)]);
+      return { x, y, radius };
+    });
     const trees = Math.min(34, Math.ceil(d * 0.43));
+    const grove = decor?.grove && groves[decor.grove];
     for (
       let j = 0;
-      j < (decor?.grove ? Math.max(3, Math.ceil(trees * 0.58)) : trees);
+      j < (grove ? Math.max(3, Math.ceil(trees * 0.58)) : trees);
       j++
     ) {
       let xx = (rand(j + seed + 16) - 0.5) * w * 1.82,
         yy = -h * 0.42 + rand(j + 4) * h * 0.8;
       if (Math.abs(xx) > w * 0.72) yy += 4;
       else yy -= h * 0.4;
-      if (decor?.grove)
-        drawSprite(
-          groves[decor.grove],
-          xx,
-          yy,
-          j % 3 ? 3 : 2,
-          seasons[season].leaves,
+      // Keep the foundation and the approach to each door clear.
+      if (
+        plots.some(
+          ({ x, y, radius }) => yy >= y - 4 && Math.abs(xx - x) < radius,
+        )
+      )
+        continue;
+      if (grove) {
+        layered.push([
+          Math.round(yy),
+          () =>
+            drawSprite(grove, xx, yy, j % 3 ? 3 : 2, seasons[season].leaves),
+        ]);
+      } else {
+        const size = 0.62 + rand(j + 2) * 0.8;
+        oval(
+          f(xx) + 3 * size,
+          f(yy),
+          Math.round(8 * size),
+          Math.round(2 * size),
+          "#3d773f",
         );
-      else tree(xx, yy, 0.62 + rand(j + 2) * 0.8, j + seed, season);
+        layered.push([f(yy), () => tree(xx, yy, size, j + seed, season)]);
+      }
     }
     if (decor?.palms) {
-      for (const side of [-1, 1]) palm(side * Math.round(w * 0.9), 4, side);
-    }
-    // Buildings, villagers and props are drawn back-to-front by their base y,
-    // so a villager standing behind a house is hidden by it.
-    const layered: [number, () => void][] = [];
-    for (const i of village.buildings) {
-      const [x, y] = position(i, village);
-      // Grass lies under everyone, even when the house is in front.
-      oval(x + 3, y, i === 1 ? 20 : 15, 4, "#47783c");
-      layered.push([y, () => house(x, y, i, p, color, decor)]);
+      for (const side of [-1, 1]) {
+        const x = side * Math.round(w * 0.9);
+        oval(x, 4, 6, 2, "#376348");
+        layered.push([4, () => palm(x, 4, side)]);
+      }
     }
     for (let j = 0; j < Math.min(6, d / 9); j++) {
       let xx = sin(T * 0.4 + j * 5) * w * 0.66,

@@ -27,6 +27,14 @@ function hasVillager(pixel: (x: number, y: number) => string) {
   return false;
 }
 
+it("clears the path below the clock house without removing the surrounding trees", () => {
+  const village = { seed: 17, growth: 90, buildings: [0, 1, 2, 3, 4, 5] };
+  const built = frame(village, 1.5);
+  const vacant = frame({ ...village, buildings: [0, 2, 3, 4, 5] }, 1.5);
+  expect(built(209, 125)).toBe("#ebc172");
+  expect(vacant(209, 125)).not.toBe("#ebc172");
+});
+
 // These frames were picked where a villager walks behind something. Before
 // the island was drawn back-to-front, the villager showed on top of it.
 it("hides a villager walking behind a house", () => {
