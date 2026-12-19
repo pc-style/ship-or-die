@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { personalActivity } from "../calendarStats";
 import type { ActivityFound, Checkpoint } from "../publicActivity.ts";
 
 let publicActivity: typeof import("../publicActivity.ts").publicActivity;
@@ -195,6 +196,30 @@ it("ignores commits forged into strangers' repositories but keeps ones where the
   expect(a.notes.join(" ")).toContain(
     "Skipped 2 commits in other people's repositories",
   );
+});
+
+it("applies private counts to personal streaks, growth and health without changing the public snapshot", async () => {
+  github({});
+  const shared = await found();
+  const personal = personalActivity(shared, {
+    "2026-12-14": 2,
+    "2026-12-15": 1,
+    "2026-09-01": 4,
+  });
+  expect(personal).toMatchObject({
+    status: "active",
+    health: { stage: 0 },
+    totals: { merged: 3, activeDays: 2 },
+    streak: { current: 2, longest: 2 },
+    ships: [],
+    landmarks: [],
+  });
+  expect(personal.calendar.at(-2)).toMatchObject({ total: 2, merged: 2 });
+  expect(
+    personal.achievements.find((item) => item.id === "first-ship")?.earned,
+  ).toBe(true);
+  expect(shared.calendar.at(-2)?.total).toBe(0);
+  expect(shared.health.stage).toBe(3);
 });
 
 it("calls a fully read account with no public activity inactive and its island dead", async () => {

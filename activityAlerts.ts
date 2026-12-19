@@ -9,7 +9,7 @@ export function islandAlerts({ checkedAt, calendar, health }: Island) {
   if (health.stage === 1 || health.stage === 2) {
     notices.push({
       id: `risk:${health.deadline}:${health.stage}`,
-      text: `Your island is ${health.stage === 1 ? "fading" : "dying"}. Ship publicly before midnight UTC.`,
+      text: `Your island is ${health.stage === 1 ? "fading" : "dying"}. Ship before midnight UTC.`,
     });
   }
   // Use the last finished UTC week, not a rolling seven-day count.
@@ -26,7 +26,7 @@ export function islandAlerts({ checkedAt, calendar, health }: Island) {
     const active = week.filter((d) => d.total > 0).length;
     notices.push({
       id: `week:${monday}`,
-      text: `Last week · ${active} active ${active === 1 ? "day" : "days"} · ${merges} public ${merges === 1 ? "PR" : "PRs"} merged`,
+      text: `Last week · ${active} active ${active === 1 ? "day" : "days"} · ${merges} ${merges === 1 ? "PR" : "PRs"} merged`,
     });
   }
   return notices;

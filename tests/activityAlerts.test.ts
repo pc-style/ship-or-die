@@ -54,7 +54,7 @@ it("reports only complete Monday–Sunday UTC weeks and known, recoverable risk"
   const island = { checkedAt, calendar, health };
   const notices = islandAlerts(island);
   expect(notices[0].text).toContain("dying");
-  expect(notices[1].text).toContain("2 active days · 2 public PRs merged");
+  expect(notices[1].text).toContain("2 active days · 2 PRs merged");
   expect(
     islandAlerts({ ...island, checkedAt: checkedAt + 6 * day })[1].id,
   ).toBe(notices[1].id);

@@ -85,7 +85,11 @@ export function Guide({ page }: { page: string }) {
               Vercel serves the site. Convex stores your GitHub ID, handle,
               encrypted grant, settings, connections and run records. Private
               credit is off by default. If enabled, other players see counts by
-              run day, not private repository names or links.
+              run day, not private repository names or links. Your personal
+              island includes verified private merges. TypeSafe Jev checks
+              change, commit and review counts, time to merge and whether you
+              merged it yourself. We never send Jev private code, titles, links
+              or names. We store a keyed PR fingerprint, UTC day and verdict.
             </p>
             <p>
               Public snapshots expire after about an hour without refresh. We

@@ -11,6 +11,7 @@ import type { FunctionReturnType } from "convex/server";
 import { z } from "zod";
 import { api } from "./convex/_generated/api.js";
 import { period } from "./standings.ts";
+import { fakeMerge } from "./releaseJudge.ts";
 
 export const configured = () =>
   Boolean(
@@ -127,6 +128,7 @@ export async function authenticate(
   return { player: { id, login }, grant: seal(secret, id, grant) };
 }
 
+const count = z.object({ totalCount: z.int().nonnegative() });
 const page = z.object({
   data: z.object({
     viewer: z.object({ databaseId: z.int() }),
@@ -152,6 +154,11 @@ const page = z.object({
             baseRefName: z.string(),
             additions: z.int().nonnegative(),
             deletions: z.int().nonnegative(),
+            createdAt: z.iso.datetime().optional(),
+            changedFiles: z.int().nonnegative().optional(),
+            commits: count.optional(),
+            reviews: count.optional(),
+            mergedBy: z.object({ databaseId: z.int().optional() }).nullish(),
             number: z.int().optional(),
             repository: z.object({
               visibility: z.string(),
@@ -176,7 +183,7 @@ export async function* merges(
   publicAuthor?: string,
 ) {
   const query = `query($q:String!, $cursor:String){viewer{databaseId} search(type:ISSUE,query:$q,first:100,after:$cursor){issueCount pageInfo{hasNextPage endCursor} nodes{... on PullRequest{
-    fullDatabaseId merged mergedAt author{__typename login ... on User{databaseId}} baseRefName additions deletions ${privateOnly ? "" : "number"}
+    fullDatabaseId merged mergedAt author{__typename login ... on User{databaseId}} baseRefName additions deletions ${privateOnly ? "createdAt changedFiles commits{totalCount} reviews{totalCount} mergedBy{... on User{databaseId}}" : "number"}
     repository{visibility defaultBranchRef{name} ${privateOnly ? "" : "databaseId nameWithOwner"}}
   }}}}`;
   const q = `is:pr is:merged author:${publicAuthor ?? "@me"} is:${privateOnly ? "private" : "public"} merged:>=${new Date(since).toISOString().slice(0, 19)}Z sort:updated-desc`;
@@ -216,6 +223,25 @@ export async function* merges(
       const hash = fingerprint(secret, node.fullDatabaseId);
       yield {
         fingerprint: hash,
+        evidence:
+          privateOnly &&
+          node.createdAt &&
+          node.commits &&
+          node.reviews &&
+          node.changedFiles !== undefined
+            ? {
+                additions: node.additions,
+                deletions: node.deletions,
+                files: node.changedFiles,
+                commits: node.commits.totalCount,
+                reviews: node.reviews.totalCount,
+                selfMerged: node.mergedBy?.databaseId === user,
+                minutesOpen: Math.max(
+                  0,
+                  Math.floor((mergedAt - Date.parse(node.createdAt)) / 60000),
+                ),
+              }
+            : undefined,
         proof: {
           id: privateOnly ? hash : node.fullDatabaseId,
           authorId: user,
@@ -268,16 +294,46 @@ async function syncAccount(db: ConvexHttpClient, serverKey: string, job: Job) {
       previous = updated;
     }
     const start = Math.min(...runs.map((r) => r.start));
+    const accepted = new Map(
+      job.privateMerges?.map((m) => [m.fingerprint, !m.fake]),
+    );
+    // Leave room in the 60s request for GitHub, race writes and the last verdict.
+    const judgeUntil = Date.now() + 20000;
     for (const privateOnly of job.privateSince ? [false, true] : [false]) {
+      if (!privateOnly && !runs.length) continue;
       try {
-        const since = privateOnly ? Math.max(start, job.privateSince!) : start;
-        for await (const { proof, fingerprint } of merges(
+        const since = privateOnly
+          ? Math.max(
+              (Math.floor(Date.now() / period) - 89) * period,
+              job.privateSince!,
+            )
+          : start;
+        for await (const { proof, fingerprint, evidence } of merges(
           grant.access,
           user,
           since,
           privateOnly,
           serverKey,
         )) {
+          if (privateOnly) {
+            if (!accepted.has(fingerprint)) {
+              if (!evidence || Date.now() >= judgeUntil) {
+                failed = true;
+                continue;
+              }
+              const fake = await fakeMerge(evidence);
+              const valid = await db.mutation(api.runs.privateVerdict, {
+                serverKey,
+                user,
+                autoLink: job._id,
+                fingerprint,
+                mergedAt: proof.mergedAt,
+                fake,
+              });
+              accepted.set(fingerprint, valid);
+            }
+            if (!accepted.get(fingerprint)) continue;
+          }
           for (const run of runs) {
             if (
               proof.mergedAt < run.start ||
@@ -374,7 +430,7 @@ export function tracker(db: ConvexHttpClient, serverKey: string) {
     for (let i = 0; i < jobs.length; i += 8) {
       const results = await Promise.all(
         jobs.slice(i, i + 8).map((job) => {
-          if (job.runs.length && !active.has(job.user))
+          if (job.syncAccount && !active.has(job.user))
             active.set(
               job.user,
               syncAccount(db, serverKey, job).finally(() =>
@@ -382,7 +438,7 @@ export function tracker(db: ConvexHttpClient, serverKey: string) {
               ),
             );
           return Promise.all([
-            job.runs.length ? active.get(job.user) : undefined,
+            job.syncAccount ? active.get(job.user) : undefined,
             job.watched && syncOcean(db, serverKey, job),
           ]);
         }),

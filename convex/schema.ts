@@ -122,6 +122,16 @@ export default defineSchema({
     grant: v.string(),
     refreshingUntil: v.optional(v.number()),
     privateSince: v.optional(v.number()),
+    nextPrivateCheck: v.optional(v.number()),
+    privateMerges: v.optional(
+      v.array(
+        v.object({
+          fingerprint: v.string(),
+          day: v.number(),
+          fake: v.boolean(),
+        }),
+      ),
+    ),
     publicDays: v.optional(v.number()),
     watchingUntil: v.optional(v.number()),
     shipsChecked: v.optional(v.number()),
@@ -138,6 +148,7 @@ export default defineSchema({
     failed: v.optional(v.boolean()),
   })
     .index("by_user", ["user"])
+    .index("by_private_check", ["nextPrivateCheck", "privateSince"])
     .index("by_watching", ["watchingUntil"])
     .index("by_public_check", ["publicChecked"])
     .index("by_score", ["publicDays", "publicChecked"])
