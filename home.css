@@ -191,6 +191,9 @@
     background: #fff;
     translate: 0 -2px;
   }
+  footer nav {
+    gap: inherit;
+  }
   footer {
     position: absolute;
     bottom: 0;

@@ -375,7 +375,8 @@ it("counts direct private commits on the island only, once, after opting in", as
   vi.setSystemTime(start + 600000);
   // One verdict of the pair fails, so only the other is kept until the retry.
   judge.mockReturnValueOnce(new Response(null, { status: 503 }));
-  expect((await sync(host.id)).successful).toBe(0);
+  await sync(host.id);
+  expect((await db.query(api.runs.account, owner)).failed).toBe(true);
   const days = async () =>
     (await db.query(api.runs.account, owner)).privateCommitDays;
   expect(await days()).toEqual({ "2026-12-15": 1 });
@@ -407,14 +408,16 @@ it("counts direct private commits on the island only, once, after opting in", as
   expect(await days()).toEqual({ "2026-12-15": 3 });
   // Without its PRs, a commit could be one their merge already counted.
   commits.push({ ...commit("ccc1", 1200000), associatedPullRequests: null });
-  expect((await sync(host.id)).successful).toBe(0);
+  await sync(host.id);
+  expect((await db.query(api.runs.account, owner)).failed).toBe(true);
   expect(await days()).toEqual({ "2026-12-15": 3 });
   commits.pop();
   commits.push({
     ...commit("ccc4", 1200000),
     associatedPullRequests: { nodes: [null] },
   });
-  expect((await sync(host.id)).successful).toBe(0);
+  await sync(host.id);
+  expect((await db.query(api.runs.account, owner)).failed).toBe(true);
   expect(await days()).toEqual({ "2026-12-15": 3 });
   commits.pop();
   // A manual sync scans commits even when it joins a run-only check.
@@ -429,6 +432,22 @@ it("counts direct private commits on the island only, once, after opting in", as
   await Promise.all([sync(), other()]);
   expect(judge).toHaveBeenCalledTimes(1);
   expect(await days()).toEqual({ "2026-12-15": 5 });
+  // Run work used up the time, so the scan stays due for the next poll.
+  vi.setSystemTime(start + 2600000);
+  hidden.push(item(77, 2000000, true));
+  commits.push(commit("ddd1", 2000000));
+  judge.mockImplementationOnce(() => {
+    vi.setSystemTime(start + 2631000);
+    return Response.json({
+      model: "jev-1.14.0",
+      answers: { fake: { type: "noul", noul: 0.02 } },
+    });
+  });
+  await sync();
+  expect(await days()).toEqual({ "2026-12-15": 5 });
+  expect((await db.query(api.runs.account, owner)).failed).toBe(false);
+  await sync();
+  expect(await days()).toEqual({ "2026-12-15": 6 });
   await db.mutation(api.runs.settings, { ...owner, action: "disconnect" });
   expect(
     await db.run((ctx) => ctx.db.query("privateCommits").collect()),

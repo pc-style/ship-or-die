@@ -636,14 +636,8 @@ export function tracker(db: ConvexHttpClient, serverKey: string) {
     for (let i = 0; i < jobs.length; i += 8)
       await Promise.all(
         jobs.slice(i, i + 8).map(async (job, k) => {
-          const claimed =
-            !!job.knownCommits &&
-            (await db.mutation(api.runs.claimScan, {
-              serverKey,
-              user: job.user,
-              manual: user !== undefined,
-            }));
-          if ((job.runs.length || claimed) && !active.has(job.user))
+          const sync = job.runs.length || job.knownCommits;
+          if (sync && !active.has(job.user))
             active.set(
               job.user,
               syncAccount(db, serverKey, job).finally(() =>
@@ -651,19 +645,27 @@ export function tracker(db: ConvexHttpClient, serverKey: string) {
               ),
             );
           const [account, ocean] = await Promise.all([
-            job.runs.length || claimed ? active.get(job.user) : undefined,
+            sync ? active.get(job.user) : undefined,
             job.watched && syncOcean(db, serverKey, job),
           ]);
-          // Another host is already handling an unclaimed scan.
-          done[i + k] =
-            !!account?.ok || !!ocean || (!!job.knownCommits && !claimed);
-          const access = account?.access;
-          if (!claimed || !access) return;
+          done[i + k] = !!account?.ok || !!ocean;
+          // No account means another host is refreshing the grant.
+          if (!job.knownCommits || !account) return;
           scans.push(async () => {
+            // Unclaimed work stays due, so the next poll picks it up.
+            if (Date.now() >= scanUntil) return;
+            const claimed = await db.mutation(api.runs.claimScan, {
+              serverKey,
+              user: job.user,
+              autoLink: job._id,
+              since: job.privateSince!,
+              manual: user !== undefined,
+            });
+            if (!claimed || !account.access) return;
             try {
-              await syncCommits(db, serverKey, job, access, scanUntil);
+              await syncCommits(db, serverKey, job, account.access, scanUntil);
             } catch {
-              done[i + k] = false;
+              // Shown to the owner, but run credit was already synced.
               await db.mutation(api.runs.checked, {
                 serverKey,
                 user: job.user,

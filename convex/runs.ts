@@ -675,13 +675,20 @@ export const commitVerdicts = mutation({
 });
 // Claimed before the work, so hosts don't overlap and a killed request waits its turn.
 export const claimScan = mutation({
-  args: { ...accountArgs, manual: v.boolean() },
+  args: {
+    ...accountArgs,
+    autoLink: v.id("links"),
+    since: v.number(),
+    manual: v.boolean(),
+  },
   handler: async (ctx, args) => {
     authorize(args.serverKey);
-    const item = await link(ctx, args.user);
+    const item = await ctx.db.get(args.autoLink);
     const now = Date.now();
+    // Reconnecting or opting in again needs a job with the new grant and date.
     if (
-      !item?.privateSince ||
+      item?.user !== args.user ||
+      item.privateSince !== args.since ||
       (!args.manual && (item.nextPrivateCheck ?? 0) > now)
     )
       return false;
@@ -834,6 +841,8 @@ export const tracking = query({
         work.push({
           ...item,
           runs,
+          // The previous server release still reads this during a deploy or rollback.
+          syncAccount: !!runs.length || due.has(user),
           // Null outside the ten-minute private check.
           knownCommits:
             due.has(user) && item.privateSince

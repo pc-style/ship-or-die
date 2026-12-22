@@ -120,10 +120,12 @@ export function Home() {
           </div>
         </section>
         <footer>
-          <a href="/leaderboard">Leaderboard</a>
-          <a href="/support">Support</a>
-          <a href="/privacy">Privacy</a>
-          <a href="/terms">Terms</a>
+          <nav aria-label="Site">
+            <a href="/leaderboard">Leaderboard</a>
+            <a href="/support">Support</a>
+            <a href="/privacy">Privacy</a>
+            <a href="/terms">Terms</a>
+          </nav>
         </footer>
       </main>
     </>
