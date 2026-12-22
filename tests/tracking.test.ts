@@ -376,7 +376,7 @@ it("counts direct private commits on the island only, once, after opting in", as
   // One verdict of the pair fails, so only the other is kept until the retry.
   judge.mockReturnValueOnce(new Response(null, { status: 503 }));
   await sync(host.id);
-  expect((await db.query(api.runs.account, owner)).failed).toBe(true);
+  expect((await db.query(api.runs.account, owner)).failed).toBe(false);
   const days = async () =>
     (await db.query(api.runs.account, owner)).privateCommitDays;
   expect(await days()).toEqual({ "2026-12-15": 1 });
@@ -409,7 +409,7 @@ it("counts direct private commits on the island only, once, after opting in", as
   // Without its PRs, a commit could be one their merge already counted.
   commits.push({ ...commit("ccc1", 1200000), associatedPullRequests: null });
   await sync(host.id);
-  expect((await db.query(api.runs.account, owner)).failed).toBe(true);
+  expect((await db.query(api.runs.account, owner)).failed).toBe(false);
   expect(await days()).toEqual({ "2026-12-15": 3 });
   commits.pop();
   commits.push({
@@ -417,7 +417,7 @@ it("counts direct private commits on the island only, once, after opting in", as
     associatedPullRequests: { nodes: [null] },
   });
   await sync(host.id);
-  expect((await db.query(api.runs.account, owner)).failed).toBe(true);
+  expect((await db.query(api.runs.account, owner)).failed).toBe(false);
   expect(await days()).toEqual({ "2026-12-15": 3 });
   commits.pop();
   // A manual sync scans commits even when it joins a run-only check.

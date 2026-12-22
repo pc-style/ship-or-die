@@ -581,7 +581,7 @@ async function syncAccount(db: ConvexHttpClient, serverKey: string, job: Job) {
     previous,
     failed,
   });
-  return { ok: !failed, access, previous };
+  return { ok: !failed, access };
 }
 // Watching an island must never use the friend's grant or change their run sync status.
 async function syncOcean(db: ConvexHttpClient, serverKey: string, job: Job) {
@@ -665,13 +665,8 @@ export function tracker(db: ConvexHttpClient, serverKey: string) {
             try {
               await syncCommits(db, serverKey, job, account.access, scanUntil);
             } catch {
-              // Shown to the owner, but run credit was already synced.
-              await db.mutation(api.runs.checked, {
-                serverKey,
-                user: job.user,
-                previous: account.previous,
-                failed: true,
-              });
+              // Run credit already synced and reconnecting won't help, so just retry when due.
+              console.warn("Unable to finish a private commit scan.");
             }
           });
         }),

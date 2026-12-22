@@ -807,16 +807,18 @@ export function MyIsland({ preview }: { preview?: string }) {
                   />
                   Count my private work
                 </label>
-                <p>
-                  {islandCopy.privateOptIn}{" "}
+                <p>{islandCopy.privateOptIn}</p>
+                <div className="tools">
+                  {/* GitHub shows Configure here when the app is already installed. */}
                   <a
-                    href="https://github.com/settings/installations"
+                    className="github-link"
+                    href="https://github.com/apps/ship-or-die-build-break/installations/new"
                     target="_blank"
                     rel="noreferrer"
                   >
-                    Manage GitHub access ↗
+                    Install GitHub App
                   </a>
-                </p>
+                </div>
                 <p>
                   {islandCopy.privatePrivacy} Turning this off keeps existing
                   credit.
