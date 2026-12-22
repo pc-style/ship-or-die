@@ -11,7 +11,7 @@ import {
   PartyPopper,
 } from "lucide-react";
 import { Copy } from "./CopyButton";
-import { request } from "./project";
+import { islandPath, request } from "./project";
 import { Sea } from "./World";
 import { ports, growth, type Village } from "./seascape";
 
@@ -493,10 +493,8 @@ export function Ocean({ failed }: { failed: boolean }) {
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            const name = String(new FormData(e.currentTarget).get("login"))
-              .trim()
-              .replace(/^@/, "");
-            location.assign("/@" + encodeURIComponent(name));
+            const name = String(new FormData(e.currentTarget).get("login"));
+            location.assign(islandPath(name, data?.me.login));
           }}
         >
           <input

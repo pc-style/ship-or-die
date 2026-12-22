@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowRight, ArrowUpRight } from "lucide-react";
-import { request } from "./project";
+import { islandPath, request } from "./project";
 import { landscape } from "./landscape";
 import { measure } from "./measure";
 import "./home.css";
@@ -62,11 +62,11 @@ export function Home() {
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              const name = String(new FormData(e.currentTarget).get("username"))
-                .trim()
-                .replace(/^@/, "");
+              const name = String(
+                new FormData(e.currentTarget).get("username"),
+              );
               measure("island_lookup");
-              location.assign(`/@${encodeURIComponent(name)}`);
+              location.assign(islandPath(name, login));
             }}
           >
             <img src="/github.svg" width="23" height="23" alt="" />
