@@ -848,8 +848,8 @@
     padding: 14px 0;
     font-size: 14px;
   }
-  details a,
-  dialog a {
+  details a:not(.github-link),
+  dialog a:not(.github-link) {
     text-decoration: underline;
     text-underline-offset: 3px;
   }

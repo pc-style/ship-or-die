@@ -191,6 +191,21 @@
     background: #fff;
     translate: 0 -2px;
   }
+  footer nav {
+    gap: inherit;
+  }
+  footer {
+    position: absolute;
+    bottom: 0;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    justify-content: center;
+    gap: 18px;
+    font-size: 14px;
+    color: #d4edf8;
+  }
   section {
     display: block;
     position: absolute;
@@ -277,7 +292,7 @@
   }
   @media (max-width: 620px) {
     & {
-      min-height: max(100svh, 650px);
+      min-height: max(100svh, 680px);
     }
     header {
       display: grid;

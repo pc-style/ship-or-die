@@ -64,8 +64,11 @@ export function socialApi(db: ConvexHttpClient, serverKey: string) {
   async function send(res: Response, card: Card, png: boolean, cache = true) {
     res.set(
       "Cache-Control",
+      // Browsers must revalidate pages: a cached one names a bundle the next deploy deletes.
       cache
-        ? "public, max-age=60, s-maxage=300, stale-while-revalidate=60"
+        ? png
+          ? "public, max-age=60, s-maxage=300, stale-while-revalidate=60"
+          : "public, max-age=0, s-maxage=300"
         : "no-store",
     );
     res.set("X-Content-Type-Options", "nosniff");

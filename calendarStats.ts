@@ -45,18 +45,27 @@ export function calendarStats(
 // Only combine these on the signed-in island, never in a shared profile snapshot.
 export function personalActivity(
   a: ActivityFound,
-  days: Record<string, number>,
+  merges: Record<string, number>,
+  commits: Record<string, number> = {},
 ): ActivityFound {
   let added = 0;
+  let addedCommits = 0;
   let lastActiveAt = a.streak.lastActiveAt;
   const calendar = a.calendar.map((d) => {
-    const n = days[d.date];
-    if (!n) return d;
+    const n = merges[d.date] ?? 0;
+    const c = commits[d.date] ?? 0;
+    if (!n && !c) return d;
     added += n;
+    addedCommits += c;
     lastActiveAt = Math.max(lastActiveAt ?? 0, Date.parse(d.date));
-    return { ...d, merged: d.merged + n, total: d.total + n };
+    return {
+      ...d,
+      commits: d.commits + c,
+      merged: d.merged + n,
+      total: d.total + n + c,
+    };
   });
-  if (!added) return a;
+  if (!added && !addedCommits) return a;
   const lastGap = calendar.findLast((d) => !d.complete);
   const knownSince = lastGap ? Date.parse(lastGap.date) + day : a.window.from;
   const { health, ...streak } = calendarStats(
@@ -89,13 +98,18 @@ export function personalActivity(
     calendar,
     health,
     streak: { ...streak, lastActiveAt },
-    totals: { ...a.totals, merged, activeDays },
+    totals: {
+      ...a.totals,
+      commits: a.totals.commits + addedCommits,
+      merged,
+      activeDays,
+    },
     achievements,
     notes: a.notes
       .map((note) =>
         note.replace(
           "Counts only public activity:",
-          "Counts verified private merges plus public activity:",
+          "Counts verified private work plus public activity:",
         ),
       )
       .filter(

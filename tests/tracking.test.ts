@@ -61,6 +61,7 @@ async function setup() {
   }[] = [];
   const nodes = [item(1001, 1000)];
   const hidden = [item(998877, 3000, true)];
+  const commits: object[] = [];
   let viewer = 101;
   const renewed = vi.fn();
   const judge = vi.fn((_input: unknown) =>
@@ -102,6 +103,41 @@ async function setup() {
     )
       throw Error("Invalid request");
     const body = JSON.parse(String(init.body));
+    if (body.query === "{viewer{id}}")
+      return Response.json({ data: { viewer: { id: "U_101" } } });
+    if (/repositories\(|node\(id/.test(body.query)) {
+      // Two commits per page, so the third needs the follow-up query.
+      const offset = Number(body.variables.cursor ?? 0);
+      const repo = {
+        id: "R_1",
+        visibility: "PRIVATE",
+        pushedAt: new Date(start + 9000).toISOString(),
+        defaultBranchRef: {
+          target: {
+            history: {
+              nodes: commits.slice(offset, offset + 2),
+              pageInfo: {
+                hasNextPage: offset + 2 < commits.length,
+                endCursor: String(offset + 2),
+              },
+            },
+          },
+        },
+      };
+      return Response.json({
+        data: body.variables.repo
+          ? { node: repo }
+          : {
+              viewer: {
+                databaseId: viewer,
+                repositories: {
+                  nodes: [repo, { ...repo, visibility: "INTERNAL" }],
+                  pageInfo: { hasNextPage: false, endCursor: null },
+                },
+              },
+            },
+      });
+    }
     requests.push(body);
     const list = body.variables.q.includes("is:private") ? hidden : nodes;
     const offset = Number(body.variables.cursor);
@@ -152,6 +188,7 @@ async function setup() {
     requests,
     nodes,
     hidden,
+    commits,
     judge,
     renewed,
     changeViewer: () => {
@@ -307,6 +344,118 @@ it("counts private island days outside runs without publishing or repeatedly jud
   );
   await db.mutation(api.runs.settings, { ...owner, action: "disable" });
   expect((await sync(host.id)).active).toBe(0);
+});
+
+it("counts direct private commits on the island only, once, after opting in", async () => {
+  const { db, sync, run, hidden, nodes, commits, judge } = await setup();
+  hidden.length = nodes.length = 0;
+  const race = await run();
+  const commit = (oid: string, at: number, author = 101, puller?: number) => ({
+    oid,
+    committedDate: new Date(start + at).toISOString(),
+    additions: 12,
+    deletions: 4,
+    changedFilesIfAvailable: 2,
+    parents: { totalCount: 1 },
+    author: { user: { databaseId: author } },
+    associatedPullRequests: {
+      nodes: puller ? [{ author: { databaseId: puller } }] : [],
+    },
+  });
+  commits.push(
+    commit("aaa1", 5000),
+    commit("aaa2", 4000, 202),
+    commit("aaa3", 3000, 101, 101),
+    commit("aaa4", 3000, 101, 202),
+    commit("aaa5", -86400000),
+    commit("aaa6", 86400000 * 3),
+    { ...commit("aaa7", 3000, 101, 202), parents: { totalCount: 2 } },
+  );
+  await db.mutation(api.runs.settings, { ...owner, action: "enable" });
+  vi.setSystemTime(start + 600000);
+  // One verdict of the pair fails, so only the other is kept until the retry.
+  judge.mockReturnValueOnce(new Response(null, { status: 503 }));
+  await sync(host.id);
+  expect((await db.query(api.runs.account, owner)).failed).toBe(false);
+  const days = async () =>
+    (await db.query(api.runs.account, owner)).privateCommitDays;
+  expect(await days()).toEqual({ "2026-12-15": 1 });
+  expect((await sync(host.id)).successful).toBe(1);
+  expect(await days()).toEqual({ "2026-12-15": 2 });
+  await sync(host.id);
+  expect(judge).toHaveBeenCalledTimes(3);
+  expect(judge.mock.calls[0][0]).toMatchObject({
+    state: { additions: 12, deletions: 4, files: 2 },
+  });
+  expect(JSON.stringify(judge.mock.calls)).not.toMatch(/aaa|2026-|R_1|U_101/);
+  expect((await db.query(api.runs.get, race))?.events).toHaveLength(0);
+  // Run syncs in between must not postpone the ten-minute commit scan.
+  commits.push(commit("bbb1", 700000));
+  vi.setSystemTime(start + 900000);
+  await sync();
+  expect(await days()).toEqual({ "2026-12-15": 2 });
+  vi.setSystemTime(start + 1201000);
+  await sync();
+  expect(await days()).toEqual({ "2026-12-15": 3 });
+  judge.mockReturnValueOnce(
+    Response.json({
+      model: "jev-1.14.0",
+      answers: { fake: { type: "noul", noul: 0.95 } },
+    }),
+  );
+  commits.push(commit("bbb2", 1200000));
+  await sync(host.id);
+  expect(await days()).toEqual({ "2026-12-15": 3 });
+  // Without its PRs, a commit could be one their merge already counted.
+  commits.push({ ...commit("ccc1", 1200000), associatedPullRequests: null });
+  await sync(host.id);
+  expect((await db.query(api.runs.account, owner)).failed).toBe(false);
+  expect(await days()).toEqual({ "2026-12-15": 3 });
+  commits.pop();
+  commits.push({
+    ...commit("ccc4", 1200000),
+    associatedPullRequests: { nodes: [null] },
+  });
+  await sync(host.id);
+  expect((await db.query(api.runs.account, owner)).failed).toBe(false);
+  expect(await days()).toEqual({ "2026-12-15": 3 });
+  commits.pop();
+  // A manual sync scans commits even when it joins a run-only check.
+  commits.push(commit("ccc2", 1200000));
+  await Promise.all([sync(), sync(host.id)]);
+  expect(await days()).toEqual({ "2026-12-15": 4 });
+  // Two hosts polling together scan a due account once.
+  commits.push(commit("ccc3", 1300000));
+  vi.setSystemTime(start + 1900000);
+  judge.mockClear();
+  const other = tracker(db as unknown as ConvexHttpClient, serverKey);
+  await Promise.all([sync(), other()]);
+  expect(judge).toHaveBeenCalledTimes(1);
+  expect(await days()).toEqual({ "2026-12-15": 5 });
+  // Run work used up the time, so the scan stays due for the next poll.
+  vi.setSystemTime(start + 2600000);
+  hidden.push(item(77, 2000000, true));
+  commits.push(commit("ddd1", 2000000));
+  judge.mockImplementationOnce(() => {
+    vi.setSystemTime(start + 2631000);
+    return Response.json({
+      model: "jev-1.14.0",
+      answers: { fake: { type: "noul", noul: 0.02 } },
+    });
+  });
+  await sync();
+  expect(await days()).toEqual({ "2026-12-15": 5 });
+  expect((await db.query(api.runs.account, owner)).failed).toBe(false);
+  // It also moves behind accounts that were already due.
+  const [late] = await db.run((ctx) => ctx.db.query("links").collect());
+  expect(late.nextPrivateCheck).toBeGreaterThanOrEqual(start + 2631000);
+  vi.setSystemTime(start + 2660000);
+  await sync();
+  expect(await days()).toEqual({ "2026-12-15": 6 });
+  await db.mutation(api.runs.settings, { ...owner, action: "disconnect" });
+  expect(
+    await db.run((ctx) => ctx.db.query("privateCommits").collect()),
+  ).toEqual([]);
 });
 
 it("excludes fake merges from both races and activity, retries outages and applies race minimums separately", async () => {

@@ -201,16 +201,20 @@ it("ignores commits forged into strangers' repositories but keeps ones where the
 it("applies private counts to personal streaks, growth and health without changing the public snapshot", async () => {
   github({});
   const shared = await found();
-  const personal = personalActivity(shared, {
-    "2026-12-14": 2,
-    "2026-12-15": 1,
-    "2026-09-01": 4,
-  });
+  const personal = personalActivity(
+    shared,
+    {
+      "2026-12-14": 2,
+      "2026-12-15": 1,
+      "2026-09-01": 4,
+    },
+    { "2026-12-13": 5 },
+  );
   expect(personal).toMatchObject({
     status: "active",
     health: { stage: 0 },
-    totals: { merged: 3, activeDays: 2 },
-    streak: { current: 2, longest: 2 },
+    totals: { merged: 3, commits: 5, activeDays: 3 },
+    streak: { current: 3, longest: 3 },
     ships: [],
     landmarks: [],
   });

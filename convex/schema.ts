@@ -153,6 +153,13 @@ export default defineSchema({
     .index("by_public_check", ["publicChecked"])
     .index("by_score", ["publicDays", "publicChecked"])
     .index("by_lookup", ["lookupName"]),
+  // One row per link, so reads of many links never load commit history.
+  privateCommits: defineTable({
+    link: v.id("links"),
+    items: v.array(
+      v.object({ fingerprint: v.string(), day: v.number(), fake: v.boolean() }),
+    ),
+  }).index("by_link", ["link"]),
   runs: defineTable({
     ...runRules,
     practice: v.boolean(),

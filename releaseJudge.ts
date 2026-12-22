@@ -69,7 +69,7 @@ const privateVerdict = z.object({
   answers: z.object({ fake: answer }),
 });
 
-export async function fakeMerge(state: {
+export const fakeMerge = (state: {
   additions: number;
   deletions: number;
   files: number;
@@ -77,7 +77,31 @@ export async function fakeMerge(state: {
   reviews: number;
   selfMerged: boolean;
   minutesOpen: number;
-}) {
+}) =>
+  fakeWork(
+    "merge",
+    "merged pull request",
+    "A quick self-merge, a single commit, no reviews or a small diff alone are normal.",
+    state,
+  );
+export const fakeCommit = (state: {
+  additions: number;
+  deletions: number;
+  files?: number;
+}) =>
+  fakeWork(
+    "commit",
+    "commit pushed to a default branch",
+    "A one-line edit, or files changed without counted lines such as images, are normal.",
+    state,
+  );
+
+async function fakeWork(
+  noun: string,
+  subject: string,
+  normal: string,
+  state: object,
+) {
   const key = process.env.TYPESAFE_API_KEY;
   if (!key) throw new Error("Private merge verification unavailable");
   const result = await decide(
@@ -85,12 +109,10 @@ export async function fakeMerge(state: {
     {
       fake: {
         type: "noul",
-        instructions:
-          "Does this merged pull request show strong evidence of artificial activity to farm a score? Use only the anonymous change statistics. When uncertain, answer false.",
+        instructions: `Does this ${subject} show strong evidence of artificial activity to farm a score? Use only the anonymous change statistics. When uncertain, answer false.`,
         criteria: {
-          true: "An empty merge with no changed files or lines, or compelling evidence of manufactured churn without real work.",
-          false:
-            "A plausible change, including a small fix, cleanup, deletion or automated update. A quick self-merge, a single commit, no reviews or a small diff alone are normal.",
+          true: `An empty ${noun} with no changed files or lines, or compelling evidence of manufactured churn without real work.`,
+          false: `A plausible change, including a small fix, cleanup, deletion or automated update. ${normal}`,
         },
       },
     },

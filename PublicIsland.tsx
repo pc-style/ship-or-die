@@ -62,6 +62,7 @@ export function PublicIsland({
   stats,
   personal,
   privateDays,
+  privateCommitDays,
   loginFailed,
 }: {
   login: string;
@@ -69,6 +70,7 @@ export function PublicIsland({
   stats: ShippingStats;
   personal: boolean;
   privateDays?: Record<string, number>;
+  privateCommitDays?: Record<string, number>;
   loginFailed: boolean;
 }) {
   const [data, setData] = useState<Profile>();
@@ -138,10 +140,17 @@ export function PublicIsland({
   const shared = a?.status === "active" || a?.status === "inactive" ? a : null;
   const found =
     shared && personal && viewer?.id === shared.user.id && privateDays
-      ? personalActivity(shared, privateDays)
+      ? personalActivity(shared, privateDays, privateCommitDays)
       : shared;
-  const privateCount =
-    found && shared ? found.totals.merged - shared.totals.merged : 0;
+  const privateWork = (
+    [
+      ["merged", "merge"],
+      ["commits", "commit"],
+    ] as const
+  ).flatMap(([key, noun]) => {
+    const n = found && shared ? found.totals[key] - shared.totals[key] : 0;
+    return n ? [`${n} private ${noun}${n === 1 ? "" : "s"}`] : [];
+  });
   const expected = new URLSearchParams(location.search).get("player");
   const mismatch =
     found &&
@@ -281,11 +290,10 @@ export function PublicIsland({
               {personal ? "Your island" : "Public preview"} · Last 90 days on
               GitHub
             </p>
-            {privateCount > 0 && (
+            {privateWork.length > 0 && (
               <p>
-                {privateCount} private {privateCount === 1 ? "merge" : "merges"}{" "}
-                included here. Your public profile and rank use public activity
-                only.
+                {privateWork.join(" and ")} included here. Your public profile
+                and rank use public activity only.
               </p>
             )}
             {found.status === "inactive" && !found.partial && (

@@ -92,3 +92,5 @@ export function standings(run: Contest, events: Merge[], now: number) {
     closing: pending && now < end ? boundary : null,
   };
 }
+// Verified private commits kept per account, well under the Convex row limit.
+export const commitLimit = 5000;
