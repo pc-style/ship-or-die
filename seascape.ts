@@ -589,13 +589,26 @@ export function seascape(
     colors.forEach((v, i) => g.addColorStop(i / (colors.length - 1), v));
     r(x, y, width, h, g);
   }
-  function cloud(x: number, y: number, s: number) {
-    for (let i = 0; i < 10; i++) {
-      let h = f((3 + rand(i + 1) * 7) * s);
-      oval(x + (i - 5) * 6 * s, y - h * 0.6, Math.ceil(12 * s), h, "#fff7dc");
+  function cloud(x: number, y: number, s: number, seed: number) {
+    // Snap once so the puffs keep their shape while the cloud drifts.
+    x = Math.round(x);
+    const puffs = Array.from({ length: 10 }, (_, i) => ({
+      x: (i - 5) * 6 * s,
+      w: 12 * s,
+      h: (3 + rand(i + 1 + seed * 10) * 7) * 1.6 * s,
+    }));
+    const left = Math.round(-42 * s),
+      right = Math.round(36 * s);
+    for (let i = left; i <= right; i++) {
+      const top = Math.max(
+        ...puffs.map(
+          (p) => p.h * Math.sqrt(Math.max(0, 1 - ((i - p.x) / p.w) ** 2)),
+        ),
+      );
+      r(x + i, y - Math.round(top), 1, Math.round(top), "#fff7dc");
     }
-    r(x - 44 * s, y, 84 * s, 2, "#ffedcc");
-    r(x - 29 * s, y + 3, 35 * s, 1, "#fff6d5");
+    r(x + left - 1, y, right - left + 3, 2, "#ffedcc");
+    r(x - Math.round(29 * s), y + 3, 35 * s, 1, "#fff6d5");
   }
   function ocean(map: boolean, style?: Appearance) {
     let horizon = map ? 0 : f(H * 0.414),
@@ -665,6 +678,7 @@ export function seascape(
           ((W * (i * 0.23 + 0.04) + T * (1 + (i % 3) * 0.4)) % (W + 110)) - 55,
           16 + f(rand(2 + i) * 43),
           0.4 + rand(i) * 0.65,
+          i,
         );
       for (let k = 0; k < 2; k++)
         for (let x = 0; x < W; x++) {

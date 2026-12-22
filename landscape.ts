@@ -11,10 +11,11 @@ export function landscape(canvas: HTMLCanvasElement) {
     ctx.fillRect(Math.floor(x), Math.floor(y), Math.ceil(length), 1);
   }
   function cloud(x: number, y: number, size: number) {
-    const lobes = Array.from({ length: 11 }, (_, i) => [
-      i / 10,
-      random() * 0.09 + 0.05 + 0.13 * Math.sin(i * 0.31),
-    ]);
+    // Keep every lobe inside the cloud so its ends round off instead of being cut.
+    const lobes = Array.from({ length: 11 }, (_, i) => {
+      const r = random() * 0.09 + 0.05 + 0.13 * Math.sin(i * 0.31);
+      return [r + (i / 10) * (1 - 2 * r), r];
+    });
     for (let i = 0; i < size; i++) {
       const height = Math.floor(
         size *
