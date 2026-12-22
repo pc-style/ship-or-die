@@ -278,6 +278,7 @@ const history = z.object({
             user: z.object({ databaseId: z.int().nullable() }).nullable(),
           })
           .nullable(),
+        parents: z.object({ totalCount: z.int() }),
         associatedPullRequests: z
           .object({
             nodes: z.array(
@@ -315,13 +316,24 @@ const repositories = z.object({
   }),
 });
 const historyFields = `id visibility pushedAt defaultBranchRef{target{... on Commit{history(first:50,after:$cursor,since:$since,author:{id:$author}){pageInfo{hasNextPage endCursor} nodes{
-  oid committedDate additions deletions changedFilesIfAvailable author{user{databaseId}} associatedPullRequests(first:5){nodes{author{... on User{databaseId}}}}
+  oid committedDate additions deletions changedFilesIfAvailable parents{totalCount} author{user{databaseId}} associatedPullRequests(first:5){nodes{author{... on User{databaseId}}}}
 }}}}}`;
 
 // Never asks GitHub for a repository name, commit message or URL.
-async function* privateCommits(access: string, user: number, since: number) {
-  const ask = async (query: string, variables: object) =>
-    github("https://api.github.com/graphql", { query, variables }, access);
+async function* privateCommits(
+  access: string,
+  user: number,
+  since: number,
+  until: number,
+) {
+  const ask = async (query: string, variables: object) => {
+    if (Date.now() >= until) throw new Error("Out of time");
+    return github(
+      "https://api.github.com/graphql",
+      { query, variables },
+      access,
+    );
+  };
   const { id: author } = z
     .object({ data: z.object({ viewer: z.object({ id: z.string() }) }) })
     .parse(await ask("{viewer{id}}", {})).data.viewer;
@@ -347,8 +359,18 @@ async function* privateCommits(access: string, user: number, since: number) {
             !c ||
             !(at >= since && at <= Date.now()) ||
             c.author?.user?.databaseId !== user ||
-            // Their merged PR already counts.
-            c.associatedPullRequests?.nodes.some(
+            // A merge commit carries the whole PR, often someone else's work.
+            c.parents.totalCount > 1
+          )
+            continue;
+          if (!c.associatedPullRequests) {
+            // Crediting it now could count their own PR twice.
+            incomplete = true;
+            continue;
+          }
+          // Their merged PR already counts.
+          if (
+            c.associatedPullRequests.nodes.some(
               (pull) => pull?.author?.databaseId === user,
             )
           )
@@ -388,8 +410,7 @@ async function syncCommits(
   serverKey: string,
   job: Job,
   access: string,
-  since: number,
-  judgeUntil: number,
+  until: number,
 ) {
   const known = new Set(job.knownCommits);
   let batch: { fingerprint: string; at: number; evidence: Evidence }[] = [];
@@ -420,7 +441,8 @@ async function syncCommits(
     for await (const { oid, at, evidence } of privateCommits(
       access,
       job.user,
-      since,
+      privateFrom(job),
+      until,
     )) {
       const fingerprint = createHmac("sha256", serverKey)
         .update(`commit:${oid}`)
@@ -428,7 +450,7 @@ async function syncCommits(
         .slice(0, 24);
       if (known.has(fingerprint)) continue;
       if (known.size >= commitLimit) break;
-      if (Date.now() >= judgeUntil) throw new Error("Out of time");
+      if (Date.now() >= until) throw new Error("Out of time");
       known.add(fingerprint);
       batch.push({ fingerprint, at, evidence });
       if (batch.length === 8) await flush();
@@ -441,10 +463,17 @@ async function syncCommits(
   if (failure) throw failure;
 }
 
+const privateFrom = (job: Job) =>
+  Math.max(
+    (Math.floor(Date.now() / period) - 89) * period,
+    job.privateSince ?? 0,
+  );
+
 async function syncAccount(db: ConvexHttpClient, serverKey: string, job: Job) {
   const { user, runs } = job;
   let previous = job.grant;
   let failed = false;
+  let access: string | undefined;
   try {
     let grant = open(serverKey, job);
     if (grant.expires && grant.expires < Date.now() + 120000) {
@@ -474,11 +503,8 @@ async function syncAccount(db: ConvexHttpClient, serverKey: string, job: Job) {
       await save().catch(save);
       previous = updated;
     }
+    access = grant.access;
     const start = Math.min(...runs.map((r) => r.start));
-    const privateFrom = Math.max(
-      (Math.floor(Date.now() / period) - 89) * period,
-      job.privateSince ?? 0,
-    );
     const accepted = new Map(
       job.privateMerges?.map((m) => [m.fingerprint, !m.fake]),
     );
@@ -487,7 +513,7 @@ async function syncAccount(db: ConvexHttpClient, serverKey: string, job: Job) {
     for (const privateOnly of job.privateSince ? [false, true] : [false]) {
       if (!privateOnly && !runs.length) continue;
       try {
-        const since = privateOnly ? privateFrom : start;
+        const since = privateOnly ? privateFrom(job) : start;
         for await (const { proof, fingerprint, evidence } of merges(
           grant.access,
           user,
@@ -549,16 +575,6 @@ async function syncAccount(db: ConvexHttpClient, serverKey: string, job: Job) {
         failed = true;
       }
     }
-    // Last, because commits never score in runs and must not delay their credit.
-    if (job.knownCommits)
-      await syncCommits(
-        db,
-        serverKey,
-        job,
-        grant.access,
-        privateFrom,
-        judgeUntil,
-      );
   } catch {
     failed = true;
   }
@@ -567,9 +583,8 @@ async function syncAccount(db: ConvexHttpClient, serverKey: string, job: Job) {
     user,
     previous,
     failed,
-    commits: !!job.knownCommits,
   });
-  return !failed;
+  return { ok: !failed, access, previous };
 }
 // Watching an island must never use the friend's grant or change their run sync status.
 async function syncOcean(db: ConvexHttpClient, serverKey: string, job: Job) {
@@ -612,32 +627,59 @@ async function syncOcean(db: ConvexHttpClient, serverKey: string, job: Job) {
 export function tracker(db: ConvexHttpClient, serverKey: string) {
   const active = new Map<number, ReturnType<typeof syncAccount>>();
   return async (user?: number) => {
+    // Leave room in the 60s request for the last lookup and verdicts.
+    const scanUntil = Date.now() + 30000;
     const jobs = await db.query(api.runs.tracking, {
       serverKey,
       now: Date.now(),
       user,
     });
-    let successful = 0;
-    for (let i = 0; i < jobs.length; i += 8) {
-      const results = await Promise.all(
-        jobs.slice(i, i + 8).map((job) => {
-          if (job.syncAccount && !active.has(job.user))
+    const done: boolean[] = [];
+    const scans: (() => Promise<void>)[] = [];
+    for (let i = 0; i < jobs.length; i += 8)
+      await Promise.all(
+        jobs.slice(i, i + 8).map(async (job, k) => {
+          const claimed =
+            !!job.knownCommits &&
+            (await db.mutation(api.runs.claimScan, {
+              serverKey,
+              user: job.user,
+              manual: user !== undefined,
+            }));
+          if ((job.runs.length || claimed) && !active.has(job.user))
             active.set(
               job.user,
               syncAccount(db, serverKey, job).finally(() =>
                 active.delete(job.user),
               ),
             );
-          return Promise.all([
-            job.syncAccount ? active.get(job.user) : undefined,
+          const [account, ocean] = await Promise.all([
+            job.runs.length || claimed ? active.get(job.user) : undefined,
             job.watched && syncOcean(db, serverKey, job),
           ]);
+          // Another host is already handling an unclaimed scan.
+          done[i + k] =
+            !!account?.ok || !!ocean || (!!job.knownCommits && !claimed);
+          const access = account?.access;
+          if (!claimed || !access) return;
+          scans.push(async () => {
+            try {
+              await syncCommits(db, serverKey, job, access, scanUntil);
+            } catch {
+              done[i + k] = false;
+              await db.mutation(api.runs.checked, {
+                serverKey,
+                user: job.user,
+                previous: account.previous,
+                failed: true,
+              });
+            }
+          });
         }),
       );
-      successful += results.filter(
-        ([account, ocean]) => account || ocean,
-      ).length;
-    }
-    return { active: jobs.length, successful };
+    // Commits never score in runs, so every account's run credit goes first.
+    for (let i = 0; i < scans.length; i += 8)
+      await Promise.all(scans.slice(i, i + 8).map((scan) => scan()));
+    return { active: jobs.length, successful: done.filter(Boolean).length };
   };
 }

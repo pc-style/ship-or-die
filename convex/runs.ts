@@ -673,6 +673,22 @@ export const commitVerdicts = mutation({
     else await ctx.db.insert("privateCommits", { link: item._id, items });
   },
 });
+// Claimed before the work, so hosts don't overlap and a killed request waits its turn.
+export const claimScan = mutation({
+  args: { ...accountArgs, manual: v.boolean() },
+  handler: async (ctx, args) => {
+    authorize(args.serverKey);
+    const item = await link(ctx, args.user);
+    const now = Date.now();
+    if (
+      !item?.privateSince ||
+      (!args.manual && (item.nextPrivateCheck ?? 0) > now)
+    )
+      return false;
+    await ctx.db.patch(item._id, { nextPrivateCheck: now + 600000 });
+    return true;
+  },
+});
 // GitHub refresh tokens are single use. A cron and a manual sync may run on different hosts.
 export const claimRefresh = mutation({
   args: { ...accountArgs, previous: v.string() },
@@ -712,7 +728,6 @@ export const checked = mutation({
     previous: v.string(),
     grant: v.optional(v.string()),
     failed: v.boolean(),
-    commits: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     authorize(args.serverKey);
@@ -721,12 +736,6 @@ export const checked = mutation({
     await ctx.db.patch(item._id, {
       grant: args.grant ?? item.grant,
       refreshingUntil: args.grant ? undefined : item.refreshingUntil,
-      // Run syncs happen every minute and must not postpone the commit scan.
-      nextPrivateCheck: !item.privateSince
-        ? undefined
-        : args.commits
-          ? Date.now() + 600000
-          : item.nextPrivateCheck,
       checked: Date.now(),
       failed: args.failed,
     });
@@ -825,13 +834,12 @@ export const tracking = query({
         work.push({
           ...item,
           runs,
-          syncAccount: !!runs.length || due.has(user),
           // Null outside the ten-minute private check.
           knownCommits:
             due.has(user) && item.privateSince
-              ? ((await commitLog(ctx, item._id))?.items ?? []).map(
-                  (c) => c.fingerprint,
-                )
+              ? ((await commitLog(ctx, item._id))?.items ?? [])
+                  .filter((c) => c.day >= Math.floor(args.now / period) - 89)
+                  .map((c) => c.fingerprint)
               : null,
           watched: watched.has(user),
         });

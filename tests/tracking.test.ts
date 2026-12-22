@@ -356,6 +356,7 @@ it("counts direct private commits on the island only, once, after opting in", as
     additions: 12,
     deletions: 4,
     changedFilesIfAvailable: 2,
+    parents: { totalCount: 1 },
     author: { user: { databaseId: author } },
     associatedPullRequests: {
       nodes: puller ? [{ author: { databaseId: puller } }] : [],
@@ -368,6 +369,7 @@ it("counts direct private commits on the island only, once, after opting in", as
     commit("aaa4", 3000, 101, 202),
     commit("aaa5", -86400000),
     commit("aaa6", 86400000 * 3),
+    { ...commit("aaa7", 3000, 101, 202), parents: { totalCount: 2 } },
   );
   await db.mutation(api.runs.settings, { ...owner, action: "enable" });
   vi.setSystemTime(start + 600000);
@@ -403,6 +405,23 @@ it("counts direct private commits on the island only, once, after opting in", as
   commits.push(commit("bbb2", 1200000));
   await sync(host.id);
   expect(await days()).toEqual({ "2026-12-15": 3 });
+  // Without its PRs, a commit could be one their merge already counted.
+  commits.push({ ...commit("ccc1", 1200000), associatedPullRequests: null });
+  expect((await sync(host.id)).successful).toBe(0);
+  expect(await days()).toEqual({ "2026-12-15": 3 });
+  commits.pop();
+  // A manual sync scans commits even when it joins a run-only check.
+  commits.push(commit("ccc2", 1200000));
+  await Promise.all([sync(), sync(host.id)]);
+  expect(await days()).toEqual({ "2026-12-15": 4 });
+  // Two hosts polling together scan a due account once.
+  commits.push(commit("ccc3", 1300000));
+  vi.setSystemTime(start + 1900000);
+  judge.mockClear();
+  const other = tracker(db as unknown as ConvexHttpClient, serverKey);
+  await Promise.all([sync(), other()]);
+  expect(judge).toHaveBeenCalledTimes(1);
+  expect(await days()).toEqual({ "2026-12-15": 5 });
   await db.mutation(api.runs.settings, { ...owner, action: "disconnect" });
   expect(
     await db.run((ctx) => ctx.db.query("privateCommits").collect()),
