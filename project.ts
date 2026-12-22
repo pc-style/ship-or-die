@@ -100,3 +100,11 @@ export function useProject(slug: string) {
     },
   };
 }
+
+// Your own name opens your island page, everyone else gets their public one.
+export function islandPath(search: string, me?: string) {
+  const name = search.trim().replace(/^@/, "");
+  return me && name.toLowerCase() === me.toLowerCase()
+    ? "/island"
+    : `/@${encodeURIComponent(name)}`;
+}
