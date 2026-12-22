@@ -119,13 +119,13 @@ export function Home() {
             </div>
           </div>
         </section>
+        <footer>
+          <a href="/leaderboard">Leaderboard</a>
+          <a href="/support">Support</a>
+          <a href="/privacy">Privacy</a>
+          <a href="/terms">Terms</a>
+        </footer>
       </main>
-      <nav className="site-links">
-        <a href="/leaderboard">Leaderboard</a>
-        <a href="/support">Support</a>
-        <a href="/privacy">Privacy</a>
-        <a href="/terms">Terms</a>
-      </nav>
     </>
   );
 }

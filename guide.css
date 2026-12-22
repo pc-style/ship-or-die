@@ -1,4 +1,3 @@
-.site-links,
 .guide nav {
   display: flex;
   gap: 18px;
@@ -9,16 +8,10 @@
   padding: 22px 0;
   text-transform: capitalize;
 }
-.site-links {
-  background: #0c354f;
-  color: #d4edf8;
-}
-.site-links a,
 .guide nav a {
   color: inherit;
   text-decoration: none;
 }
-.site-links a:hover,
 .guide a:hover {
   text-decoration: underline;
 }
