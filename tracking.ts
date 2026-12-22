@@ -363,18 +363,15 @@ async function* privateCommits(
             c.parents.totalCount > 1
           )
             continue;
-          if (!c.associatedPullRequests) {
+          const pulls = c.associatedPullRequests?.nodes;
+          // A deleted author is null too, so that alone needs a GitHub error.
+          if (!pulls || pulls.some((p) => !p || (!p.author && incomplete))) {
             // Crediting it now could count their own PR twice.
             incomplete = true;
             continue;
           }
           // Their merged PR already counts.
-          if (
-            c.associatedPullRequests.nodes.some(
-              (pull) => pull?.author?.databaseId === user,
-            )
-          )
-            continue;
+          if (pulls.some((pull) => pull?.author?.databaseId === user)) continue;
           yield {
             oid: c.oid,
             at,

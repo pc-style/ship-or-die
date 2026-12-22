@@ -410,6 +410,13 @@ it("counts direct private commits on the island only, once, after opting in", as
   expect((await sync(host.id)).successful).toBe(0);
   expect(await days()).toEqual({ "2026-12-15": 3 });
   commits.pop();
+  commits.push({
+    ...commit("ccc4", 1200000),
+    associatedPullRequests: { nodes: [null] },
+  });
+  expect((await sync(host.id)).successful).toBe(0);
+  expect(await days()).toEqual({ "2026-12-15": 3 });
+  commits.pop();
   // A manual sync scans commits even when it joins a run-only check.
   commits.push(commit("ccc2", 1200000));
   await Promise.all([sync(), sync(host.id)]);
