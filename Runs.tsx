@@ -696,6 +696,7 @@ export function MyIsland({ preview }: { preview?: string }) {
           privateDays={
             !preview && data?.authorized ? account?.privateDays : undefined
           }
+          privateCommitDays={account?.privateCommitDays}
           loginFailed={loginResult === "failed"}
         />
         {!preview && data?.user && (
@@ -804,7 +805,7 @@ export function MyIsland({ preview }: { preview?: string }) {
                       change(e.target.checked ? "enable" : "disable")
                     }
                   />
-                  Count private merges on my island and in runs
+                  Count my private work
                 </label>
                 <p>
                   {islandCopy.privateOptIn}{" "}

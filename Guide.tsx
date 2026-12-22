@@ -86,10 +86,11 @@ export function Guide({ page }: { page: string }) {
               encrypted grant, settings, connections and run records. Private
               credit is off by default. If enabled, other players see counts by
               run day, not private repository names or links. Your personal
-              island includes verified private merges. TypeSafe Jev checks
-              change, commit and review counts, time to merge and whether you
-              merged it yourself. We never send Jev private code, titles, links
-              or names. We store a keyed PR fingerprint, UTC day and verdict.
+              island includes verified private merges and direct commits.
+              TypeSafe Jev checks change, commit and review counts, time to
+              merge and whether you merged it yourself. We never send Jev
+              private code, titles, commit messages, links or names. We store a
+              keyed fingerprint, UTC day and verdict for each.
             </p>
             <p>
               Public snapshots expire after about an hour without refresh. We

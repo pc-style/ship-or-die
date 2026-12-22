@@ -10,8 +10,8 @@ import type { ConvexHttpClient } from "convex/browser";
 import type { FunctionReturnType } from "convex/server";
 import { z } from "zod";
 import { api } from "./convex/_generated/api.js";
-import { period } from "./standings.ts";
-import { fakeMerge } from "./releaseJudge.ts";
+import { commitLimit, period } from "./standings.ts";
+import { fakeCommit, fakeMerge } from "./releaseJudge.ts";
 
 export const configured = () =>
   Boolean(
@@ -260,6 +260,187 @@ export async function* merges(
   } while (cursor);
 }
 
+const history = z.object({
+  pageInfo: z.object({
+    hasNextPage: z.boolean(),
+    endCursor: z.string().nullable(),
+  }),
+  nodes: z.array(
+    z
+      .object({
+        oid: z.string(),
+        committedDate: z.string(),
+        additions: z.int().nonnegative(),
+        deletions: z.int().nonnegative(),
+        changedFilesIfAvailable: z.int().nonnegative().nullable(),
+        author: z
+          .object({
+            user: z.object({ databaseId: z.int().nullable() }).nullable(),
+          })
+          .nullable(),
+        associatedPullRequests: z
+          .object({
+            nodes: z.array(
+              z
+                .object({
+                  author: z
+                    .object({ databaseId: z.int().optional() })
+                    .nullable(),
+                })
+                .nullable(),
+            ),
+          })
+          .nullable(),
+      })
+      .nullable(),
+  ),
+});
+const branch = z.object({
+  id: z.string(),
+  visibility: z.string(),
+  pushedAt: z.string().nullable(),
+  defaultBranchRef: z
+    .object({ target: z.object({ history: history.optional() }).nullable() })
+    .nullable(),
+});
+const repositories = z.object({
+  data: z.object({
+    viewer: z.object({
+      databaseId: z.int(),
+      repositories: z.object({
+        pageInfo: history.shape.pageInfo,
+        nodes: z.array(branch.nullable()),
+      }),
+    }),
+  }),
+});
+const historyFields = `id visibility pushedAt defaultBranchRef{target{... on Commit{history(first:50,after:$cursor,since:$since,author:{id:$author}){pageInfo{hasNextPage endCursor} nodes{
+  oid committedDate additions deletions changedFilesIfAvailable author{user{databaseId}} associatedPullRequests(first:5){nodes{author{... on User{databaseId}}}}
+}}}}}`;
+
+// Never asks GitHub for a repository name, commit message or URL.
+async function* privateCommits(access: string, user: number, since: number) {
+  const ask = async (query: string, variables: object) =>
+    github("https://api.github.com/graphql", { query, variables }, access);
+  const { id: author } = z
+    .object({ data: z.object({ viewer: z.object({ id: z.string() }) }) })
+    .parse(await ask("{viewer{id}}", {})).data.viewer;
+  const args = { author, since: new Date(since).toISOString() };
+  let incomplete = false;
+  let page: string | null = null;
+  do {
+    const raw = await ask(
+      `query($author:ID!,$since:GitTimestamp!,$page:String,$cursor:String){viewer{databaseId repositories(first:20,after:$page,privacy:PRIVATE,affiliations:[OWNER,COLLABORATOR,ORGANIZATION_MEMBER],ownerAffiliations:[OWNER,COLLABORATOR,ORGANIZATION_MEMBER],orderBy:{field:PUSHED_AT,direction:DESC}){pageInfo{hasNextPage endCursor} nodes{${historyFields}}}}}`,
+      { ...args, page },
+    );
+    if (raw.errors?.length) incomplete = true;
+    const { viewer } = repositories.parse(raw).data;
+    if (viewer.databaseId !== user) throw new Error("Account changed");
+    const { nodes, pageInfo } = viewer.repositories;
+    for (const repo of nodes) {
+      if (repo?.visibility !== "PRIVATE") continue;
+      let log = repo.defaultBranchRef?.target?.history;
+      while (log) {
+        for (const c of log.nodes) {
+          const at = Date.parse(c?.committedDate ?? "");
+          if (
+            !c ||
+            !(at >= since && at <= Date.now()) ||
+            c.author?.user?.databaseId !== user ||
+            // Their merged PR already counts.
+            c.associatedPullRequests?.nodes.some(
+              (pull) => pull?.author?.databaseId === user,
+            )
+          )
+            continue;
+          yield {
+            oid: c.oid,
+            at,
+            evidence: {
+              additions: c.additions,
+              deletions: c.deletions,
+              files: c.changedFilesIfAvailable ?? undefined,
+            },
+          };
+        }
+        if (!log.pageInfo.hasNextPage) break;
+        const next = await ask(
+          `query($repo:ID!,$author:ID!,$since:GitTimestamp!,$cursor:String){node(id:$repo){... on Repository{${historyFields}}}}`,
+          { ...args, repo: repo.id, cursor: log.pageInfo.endCursor },
+        );
+        if (next.errors?.length) incomplete = true;
+        log = z.object({ data: z.object({ node: branch }) }).parse(next).data
+          .node.defaultBranchRef?.target?.history;
+      }
+    }
+    // Repositories come newest push first, so the rest have nothing in the window.
+    const last = nodes.findLast((repo) => repo?.pushedAt)?.pushedAt;
+    page =
+      pageInfo.hasNextPage && !(last && Date.parse(last) < since)
+        ? pageInfo.endCursor
+        : null;
+  } while (page);
+  if (incomplete) throw new Error("Incomplete GitHub results");
+}
+
+async function syncCommits(
+  db: ConvexHttpClient,
+  serverKey: string,
+  job: Job,
+  access: string,
+  since: number,
+  judgeUntil: number,
+) {
+  const known = new Set(job.knownCommits);
+  let batch: { fingerprint: string; at: number; evidence: Evidence }[] = [];
+  type Evidence = Parameters<typeof fakeCommit>[0];
+  async function flush() {
+    const results = await Promise.allSettled(
+      batch.map(async ({ evidence, ...commit }) => ({
+        ...commit,
+        fake: await fakeCommit(evidence),
+      })),
+    );
+    batch = [];
+    const items = results.flatMap((r) =>
+      r.status === "fulfilled" ? [r.value] : [],
+    );
+    if (items.length)
+      await db.mutation(api.runs.commitVerdicts, {
+        serverKey,
+        user: job.user,
+        autoLink: job._id,
+        items,
+      });
+    if (items.length < results.length)
+      throw new Error("Commit verification unavailable");
+  }
+  let failure: unknown;
+  try {
+    for await (const { oid, at, evidence } of privateCommits(
+      access,
+      job.user,
+      since,
+    )) {
+      const fingerprint = createHmac("sha256", serverKey)
+        .update(`commit:${oid}`)
+        .digest("hex")
+        .slice(0, 24);
+      if (known.has(fingerprint)) continue;
+      if (known.size >= commitLimit) break;
+      if (Date.now() >= judgeUntil) throw new Error("Out of time");
+      known.add(fingerprint);
+      batch.push({ fingerprint, at, evidence });
+      if (batch.length === 8) await flush();
+    }
+  } catch (e) {
+    failure = e;
+  }
+  // Keep verified commits even when a later repository could not be read.
+  if (batch.length) await flush();
+  if (failure) throw failure;
+}
+
 async function syncAccount(db: ConvexHttpClient, serverKey: string, job: Job) {
   const { user, runs } = job;
   let previous = job.grant;
@@ -294,6 +475,10 @@ async function syncAccount(db: ConvexHttpClient, serverKey: string, job: Job) {
       previous = updated;
     }
     const start = Math.min(...runs.map((r) => r.start));
+    const privateFrom = Math.max(
+      (Math.floor(Date.now() / period) - 89) * period,
+      job.privateSince ?? 0,
+    );
     const accepted = new Map(
       job.privateMerges?.map((m) => [m.fingerprint, !m.fake]),
     );
@@ -302,12 +487,7 @@ async function syncAccount(db: ConvexHttpClient, serverKey: string, job: Job) {
     for (const privateOnly of job.privateSince ? [false, true] : [false]) {
       if (!privateOnly && !runs.length) continue;
       try {
-        const since = privateOnly
-          ? Math.max(
-              (Math.floor(Date.now() / period) - 89) * period,
-              job.privateSince!,
-            )
-          : start;
+        const since = privateOnly ? privateFrom : start;
         for await (const { proof, fingerprint, evidence } of merges(
           grant.access,
           user,
@@ -369,6 +549,16 @@ async function syncAccount(db: ConvexHttpClient, serverKey: string, job: Job) {
         failed = true;
       }
     }
+    // Last, because commits never score in runs and must not delay their credit.
+    if (job.knownCommits)
+      await syncCommits(
+        db,
+        serverKey,
+        job,
+        grant.access,
+        privateFrom,
+        judgeUntil,
+      );
   } catch {
     failed = true;
   }
@@ -377,6 +567,7 @@ async function syncAccount(db: ConvexHttpClient, serverKey: string, job: Job) {
     user,
     previous,
     failed,
+    commits: !!job.knownCommits,
   });
   return !failed;
 }

@@ -16,7 +16,7 @@ import {
   runRules,
   village,
 } from "./schema";
-import { period, standings, settlement } from "../standings";
+import { commitLimit, period, standings, settlement } from "../standings";
 import { progress, trophies } from "../rewards";
 
 function reject(message: string): never {
@@ -66,6 +66,13 @@ async function link(ctx: QueryCtx, user: number) {
   return ctx.db
     .query("links")
     .withIndex("by_user", (q) => q.eq("user", user))
+    .unique();
+}
+
+async function commitLog(ctx: QueryCtx, id: Id<"links">) {
+  return ctx.db
+    .query("privateCommits")
+    .withIndex("by_link", (q) => q.eq("link", id))
     .unique();
 }
 
@@ -438,16 +445,21 @@ export const account = query({
       .withIndex("by_author_time", (q) => q.eq("pull.authorId", args.user))
       .order("desc")
       .first();
-    const privateDays: Record<string, number> = {};
     const oldest = Math.floor(Date.now() / period) - 89;
-    for (const { day, fake } of item?.privateMerges ?? []) {
-      if (fake || day < oldest) continue;
-      const date = new Date(day * period).toISOString().slice(0, 10);
-      privateDays[date] = (privateDays[date] ?? 0) + 1;
-    }
+    const byDay = (records: { day: number; fake: boolean }[] = []) => {
+      const days: Record<string, number> = {};
+      for (const { day, fake } of records) {
+        if (fake || day < oldest) continue;
+        const date = new Date(day * period).toISOString().slice(0, 10);
+        days[date] = (days[date] ?? 0) + 1;
+      }
+      return days;
+    };
+    const commits = item && (await commitLog(ctx, item._id));
     return {
       stats: await lifetime(ctx, args.user),
-      privateDays,
+      privateDays: byDay(item?.privateMerges),
+      privateCommitDays: byDay(commits?.items),
       lastMerge: latest?.pull.mergedAt ?? null,
       linked: !!item,
       privateEnabled: !!item?.privateSince,
@@ -582,6 +594,8 @@ export const settings = mutation({
     if (args.action === "disconnect" || args.action === "delete") {
       for (const edge of await connections(ctx, args.user))
         await ctx.db.delete(edge._id);
+      const commits = await commitLog(ctx, item._id);
+      if (commits) await ctx.db.delete(commits._id);
       return ctx.db.delete(item._id);
     }
     await ctx.db.patch(item._id, {
@@ -625,6 +639,40 @@ export const privateVerdict = mutation({
     return !args.fake;
   },
 });
+export const commitVerdicts = mutation({
+  args: {
+    ...accountArgs,
+    autoLink: v.id("links"),
+    items: v.array(
+      v.object({ fingerprint: v.string(), at: v.number(), fake: v.boolean() }),
+    ),
+  },
+  handler: async (ctx, args) => {
+    authorize(args.serverKey);
+    const item = await ctx.db.get(args.autoLink);
+    if (!item?.privateSince || item.user !== args.user) return;
+    const now = Date.now();
+    const oldest = Math.floor(now / period) - 89;
+    const log = await commitLog(ctx, item._id);
+    const items = (log?.items ?? []).filter((c) => c.day >= oldest);
+    const known = new Set(items.map((c) => c.fingerprint));
+    for (const { fingerprint, at, fake } of args.items) {
+      const day = Math.floor(at / period);
+      if (
+        items.length >= commitLimit ||
+        known.has(fingerprint) ||
+        at < item.privateSince ||
+        at > now ||
+        day < oldest
+      )
+        continue;
+      known.add(fingerprint);
+      items.push({ fingerprint, day, fake });
+    }
+    if (log) await ctx.db.patch(log._id, { items });
+    else await ctx.db.insert("privateCommits", { link: item._id, items });
+  },
+});
 // GitHub refresh tokens are single use. A cron and a manual sync may run on different hosts.
 export const claimRefresh = mutation({
   args: { ...accountArgs, previous: v.string() },
@@ -664,6 +712,7 @@ export const checked = mutation({
     previous: v.string(),
     grant: v.optional(v.string()),
     failed: v.boolean(),
+    commits: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     authorize(args.serverKey);
@@ -672,7 +721,12 @@ export const checked = mutation({
     await ctx.db.patch(item._id, {
       grant: args.grant ?? item.grant,
       refreshingUntil: args.grant ? undefined : item.refreshingUntil,
-      nextPrivateCheck: item.privateSince ? Date.now() + 600000 : undefined,
+      // Run syncs happen every minute and must not postpone the commit scan.
+      nextPrivateCheck: !item.privateSince
+        ? undefined
+        : args.commits
+          ? Date.now() + 600000
+          : item.nextPrivateCheck,
       checked: Date.now(),
       failed: args.failed,
     });
@@ -772,6 +826,13 @@ export const tracking = query({
           ...item,
           runs,
           syncAccount: !!runs.length || due.has(user),
+          // Null outside the ten-minute private check.
+          knownCommits:
+            due.has(user) && item.privateSince
+              ? ((await commitLog(ctx, item._id))?.items ?? []).map(
+                  (c) => c.fingerprint,
+                )
+              : null,
           watched: watched.has(user),
         });
     }
