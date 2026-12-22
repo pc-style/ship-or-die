@@ -17,6 +17,7 @@ import type {
 } from "./releases.ts";
 import { launchesFor, week, weekIndex } from "./launchWindow";
 import { request } from "./project";
+import { NotFound } from "./Trouble";
 import "./startups.css";
 
 function startupUrl(row: Row) {
@@ -520,6 +521,15 @@ export function Startups({ id }: { id?: string }) {
       day: h.day,
       rank: h.ranks[weeks][startup] ?? null,
     }));
+  if (id && data && !selected)
+    return (
+      <NotFound
+        title="Startup not found"
+        text="This startup isn’t on the board."
+      >
+        <a href={`/startups?weeks=${weeks}`}>All startups</a>
+      </NotFound>
+    );
   return (
     <Marks.Provider value={data?.marks ?? {}}>
       <div className="startups">
@@ -545,8 +555,7 @@ export function Startups({ id }: { id?: string }) {
                 <div className="identity">
                   <h1 className="startup-name">
                     {selected && <StartupMark id={selected.id} />}
-                    {selected?.name ??
-                      (data ? "Startup not found" : "Launch history")}
+                    {selected?.name ?? "Launch history"}
                   </h1>
                   {selected && (
                     <a href={selected.site} {...external}>
@@ -613,11 +622,6 @@ export function Startups({ id }: { id?: string }) {
               move={movement[selected.id]}
               ranks={rankHistory(selected.id)}
             />
-          ) : id ? (
-            <p>
-              This startup isn’t on the board.{" "}
-              <a href={`/startups?weeks=${weeks}`}>View all startups</a>
-            </p>
           ) : (
             <>
               <table aria-label={`Launch leaderboard, last ${weeks} weeks`}>

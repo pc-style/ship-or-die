@@ -19,19 +19,29 @@ import { capture, events } from "./telemetry.ts";
 const serverKey = z.string().min(32).parse(process.env.SERVER_KEY);
 const db = new ConvexHttpClient(process.env.VITE_CONVEX_URL!);
 const app = express();
+app.disable("x-powered-by");
 // Only the Vercel edge rewrites forwarded addresses on the hosted app.
 if (process.env.VERCEL) app.set("trust proxy", 1);
+// The app draws its own error views, so page visits always get it with a status.
+const isPage = (req: express.Request) =>
+  req.method === "GET" && !/^\/api(\/|$)/.test(req.path);
+const sendPage = (res: express.Response, status: number) =>
+  res.status(status).sendFile("index.html", { root: "dist" });
+app.use(express.static("dist", { index: false }));
 app.use(
   rateLimit({
     windowMs: 60_000,
     limit: 240,
     standardHeaders: "draft-8",
     legacyHeaders: false,
-    message: { error: "Too many requests. Try again in a minute." },
+    handler: (req, res) =>
+      isPage(req)
+        ? sendPage(res, 429)
+        : res
+            .status(429)
+            .json({ error: "Too many requests. Try again in a minute." }),
   }),
 );
-app.disable("x-powered-by");
-app.use(express.static("dist", { index: false }));
 app.use(
   "/api",
   cookies(serverKey),
@@ -195,7 +205,7 @@ app.post("/api/projects/:slug/:action", async (req, res) => {
 });
 app.get("/p/:slug", async (req, res) => {
   const p = await db.query(api.projects.get, { slug: req.params.slug });
-  if (!p) return res.status(404).sendFile("index.html", { root: "dist" });
+  if (!p) return sendPage(res, 404);
   const { stage } = health(p.ships[0]?.at ?? p.createdAt, p.days, Date.now());
   const status = [copy.healthy, copy.late, copy.critical, copy.dead][stage];
   const name = p.name
@@ -213,20 +223,23 @@ app.get("/p/:slug", async (req, res) => {
     ),
   );
 });
-app.get("/p{/*rest}", (_req, res) =>
-  res.status(404).sendFile("index.html", { root: "dist" }),
-);
-const handleError: express.ErrorRequestHandler = (error, _req, res, _next) => {
+app.use("/api", (_req, res) => res.status(404).json({ error: "Not found." }));
+app.get("/{*rest}", (_req, res) => sendPage(res, 404));
+const handleError: express.ErrorRequestHandler = (error, req, res, next) => {
+  if (res.headersSent) return next(error);
+  // A malformed address is a page that doesn't exist.
+  if (error.status === 400 && isPage(req)) return sendPage(res, 404);
   if (error.status === 400 || error.status === 413)
     return res
       .status(error.status)
       .json({ error: "Invalid or oversized request." });
-  if (error instanceof ConvexError)
+  if (error instanceof ConvexError && !isPage(req))
     return res.status(400).json({ error: error.data.message });
   console.error(
     "Unexpected application failure",
     error instanceof Error ? error.name : "Unknown",
   );
+  if (isPage(req)) return sendPage(res, 503);
   res
     .status(503)
     .json({ error: "Could not complete the request. Please try again." });
