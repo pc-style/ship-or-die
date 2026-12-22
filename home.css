@@ -158,6 +158,39 @@
     image-rendering: pixelated;
     z-index: -1;
   }
+  .roadmap {
+    position: absolute;
+    top: 53%;
+    left: 13%;
+    flex-direction: column;
+    gap: 5px;
+    z-index: 1;
+  }
+  .roadmap img {
+    width: 60px;
+    image-rendering: pixelated;
+  }
+  .roadmap span {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    padding: 3px 7px 3px 10px;
+    border-radius: 99px;
+    background: #ffffffd9;
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1.4;
+    transition:
+      background 0.15s,
+      translate 0.15s;
+  }
+  .roadmap:is(:hover, :focus-visible) {
+    opacity: 1;
+  }
+  .roadmap:is(:hover, :focus-visible) span {
+    background: #fff;
+    translate: 0 -2px;
+  }
   section {
     display: block;
     position: absolute;
@@ -233,6 +266,15 @@
   button:active {
     scale: 0.96;
   }
+  /* Sit on the horizon once the sea is too narrow beside the heading. */
+  @media (max-width: 1000px) {
+    .roadmap {
+      top: auto;
+      bottom: 48%;
+      left: 4%;
+      gap: 3px;
+    }
+  }
   @media (max-width: 620px) {
     & {
       min-height: max(100svh, 650px);
@@ -263,6 +305,12 @@
     .island {
       top: 51%;
       max-width: 72svh;
+    }
+    .roadmap img {
+      width: 40px;
+    }
+    .roadmap span {
+      font-size: 12px;
     }
     section {
       top: 53%;
