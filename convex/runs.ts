@@ -438,8 +438,16 @@ export const account = query({
       .withIndex("by_author_time", (q) => q.eq("pull.authorId", args.user))
       .order("desc")
       .first();
+    const privateDays: Record<string, number> = {};
+    const oldest = Math.floor(Date.now() / period) - 89;
+    for (const { day, fake } of item?.privateMerges ?? []) {
+      if (fake || day < oldest) continue;
+      const date = new Date(day * period).toISOString().slice(0, 10);
+      privateDays[date] = (privateDays[date] ?? 0) + 1;
+    }
     return {
       stats: await lifetime(ctx, args.user),
+      privateDays,
       lastMerge: latest?.pull.mergedAt ?? null,
       linked: !!item,
       privateEnabled: !!item?.privateSince,
@@ -577,11 +585,44 @@ export const settings = mutation({
       return ctx.db.delete(item._id);
     }
     await ctx.db.patch(item._id, {
+      nextPrivateCheck:
+        args.action === "enable" ? Date.now() + 600000 : undefined,
       privateSince:
         args.action === "enable"
           ? (item.privateSince ?? Date.now())
           : undefined,
     });
+  },
+});
+// A race and the island can sync concurrently. The first verified verdict wins.
+export const privateVerdict = mutation({
+  args: {
+    ...accountArgs,
+    autoLink: v.id("links"),
+    fingerprint: v.string(),
+    mergedAt: v.number(),
+    fake: v.boolean(),
+  },
+  handler: async (ctx, args) => {
+    authorize(args.serverKey);
+    const item = await ctx.db.get(args.autoLink);
+    const now = Date.now();
+    const day = Math.floor(args.mergedAt / period);
+    const oldest = Math.floor(now / period) - 89;
+    if (
+      !item?.privateSince ||
+      item.user !== args.user ||
+      args.mergedAt < item.privateSince ||
+      args.mergedAt > now ||
+      day < oldest
+    )
+      return false;
+    const records = (item.privateMerges ?? []).filter((m) => m.day >= oldest);
+    const known = records.find((m) => m.fingerprint === args.fingerprint);
+    if (known) return !known.fake;
+    records.push({ fingerprint: args.fingerprint, day, fake: args.fake });
+    await ctx.db.patch(item._id, { privateMerges: records });
+    return !args.fake;
   },
 });
 // GitHub refresh tokens are single use. A cron and a manual sync may run on different hosts.
@@ -631,6 +672,7 @@ export const checked = mutation({
     await ctx.db.patch(item._id, {
       grant: args.grant ?? item.grant,
       refreshingUntil: args.grant ? undefined : item.refreshingUntil,
+      nextPrivateCheck: item.privateSince ? Date.now() + 600000 : undefined,
       checked: Date.now(),
       failed: args.failed,
     });
@@ -689,6 +731,26 @@ export const tracking = query({
         groups.set(p.id, list);
       }
     }
+    // A private island keeps syncing between runs, independently of friend views.
+    const due = new Set<number>();
+    if (args.user !== undefined) {
+      if ((await link(ctx, args.user))?.privateSince) due.add(args.user);
+    } else {
+      const unscanned = await ctx.db
+        .query("links")
+        .withIndex("by_private_check", (q) =>
+          q.eq("nextPrivateCheck", undefined).gt("privateSince", 0),
+        )
+        .take(8);
+      const scheduled = await ctx.db
+        .query("links")
+        .withIndex("by_private_check", (q) =>
+          q.gt("nextPrivateCheck", 0).lte("nextPrivateCheck", args.now),
+        )
+        .take(8);
+      for (const item of [...unscanned, ...scheduled]) due.add(item.user);
+    }
+    for (const user of due) if (!groups.has(user)) groups.set(user, []);
     const watched = new Set<number>();
     if (args.user === undefined) {
       const active = await ctx.db
@@ -705,7 +767,13 @@ export const tracking = query({
     const work = [];
     for (const [user, runs] of groups) {
       const item = await link(ctx, user);
-      if (item) work.push({ ...item, runs, watched: watched.has(user) });
+      if (item)
+        work.push({
+          ...item,
+          runs,
+          syncAccount: !!runs.length || due.has(user),
+          watched: watched.has(user),
+        });
     }
     return work;
   },
@@ -959,7 +1027,13 @@ export const record = mutation({
           event.repo ||
           event.repoId ||
           event.number ||
-          event.id !== args.fingerprint)
+          event.id !== args.fingerprint ||
+          !item.privateMerges?.some(
+            (m) =>
+              !m.fake &&
+              m.fingerprint === event.id &&
+              m.day === Math.floor(event.mergedAt / period),
+          ))
       )
         reject("Private credit is disabled.");
     }

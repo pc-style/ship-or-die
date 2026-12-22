@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { day, health as islandHealth } from "./health.ts";
+import { day } from "./health.ts";
+import { calendarStats } from "./calendarStats.ts";
 
 /** UTC calendar day, oldest first. Counts are lower bounds when `complete` is false. */
 export type ActivityDay = {
@@ -845,56 +846,11 @@ export async function publicActivity(
         );
     }
 
-    // Streaks: an empty today is still in progress, so the current streak may end yesterday.
-    let exact = true;
-    let i = WINDOW_DAYS - 1;
-    if (calendar[i].total === 0) {
-      if (!calendar[i].complete) exact = false;
-      i--;
-    }
-    let current = 0;
-    while (i >= 0 && calendar[i].total > 0) {
-      current++;
-      i--;
-    }
-    if (i < 0 || !calendar[i].complete) exact = false;
-    let longest = 0;
-    let run = 0;
-    calendar.forEach((d, n) => {
-      run = d.total > 0 ? run + 1 : 0;
-      if (run > longest) longest = run;
-      if (run > 0 && run === n + 1) exact = false; // may continue before the window
-      if (!d.complete) exact = false;
-    });
-
-    // Island health. Unread items can only add activity, so the read activity gives the worst case.
-    let health: ActivityFound["health"] = {
-      stage: null,
-      missed: null,
-      deadline: null,
-    };
-    const lastDay = lastActiveAt === null ? null : dayStart(lastActiveAt);
-    const read = lastDay === null ? null : islandHealth(lastDay + day, 1, now);
-    if (
-      read &&
-      (lastDay === today ||
-        (knownSince !== null && lastDay! + day >= knownSince))
-    )
-      // Nothing newer could exist, or every later day was read.
-      health = {
-        stage: read.stage as 0 | 1 | 2 | 3,
-        missed: read.missed,
-        deadline: read.deadline,
-      };
-    else if (read?.stage === 0)
-      // Alive either way, but unread activity today could push the deadline later.
-      health = { stage: 0, missed: 0, deadline: null };
-    else if (
-      knownSince !== null &&
-      islandHealth(knownSince, 1, now).stage === 3
-    )
-      // Even activity on the newest unread day would leave it dead.
-      health = { stage: 3, missed: null, deadline: null };
+    const { current, longest, exact, health } = calendarStats(
+      calendar,
+      now,
+      knownSince,
+    );
 
     const sized = ships.filter((s) => s.points !== null);
     const reached = (value: number, target: number) => ({

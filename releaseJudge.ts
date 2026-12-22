@@ -59,6 +59,51 @@ export async function judge(
   { startup, title, excerpt }: Evidence,
   key: string,
 ): Promise<Verdict> {
+  return responseSchema.parse(
+    await decide(key, questions, { startup, title, excerpt }),
+  );
+}
+
+const privateVerdict = z.object({
+  model: z.literal(model),
+  answers: z.object({ fake: answer }),
+});
+
+export async function fakeMerge(state: {
+  additions: number;
+  deletions: number;
+  files: number;
+  commits: number;
+  reviews: number;
+  selfMerged: boolean;
+  minutesOpen: number;
+}) {
+  const key = process.env.TYPESAFE_API_KEY;
+  if (!key) throw new Error("Private merge verification unavailable");
+  const result = await decide(
+    key,
+    {
+      fake: {
+        type: "noul",
+        instructions:
+          "Does this merged pull request show strong evidence of artificial activity to farm a score? Use only the anonymous change statistics. When uncertain, answer false.",
+        criteria: {
+          true: "An empty merge with no changed files or lines, or compelling evidence of manufactured churn without real work.",
+          false:
+            "A plausible change, including a small fix, cleanup, deletion or automated update. A quick self-merge, a single commit, no reviews or a small diff alone are normal.",
+        },
+      },
+    },
+    state,
+  );
+  return privateVerdict.parse(result).answers.fake.noul >= 0.9;
+}
+
+async function decide(
+  key: string,
+  questions: object,
+  state: object,
+): Promise<unknown> {
   const response = await fetch("https://api.typesafe.ai/v1/systemone", {
     method: "POST",
     redirect: "error",
@@ -67,12 +112,8 @@ export async function judge(
       Authorization: `Bearer ${key}`,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({
-      model,
-      questions,
-      state: { startup, title, excerpt },
-    }),
+    body: JSON.stringify({ model, questions, state }),
   });
   if (!response.ok) throw new Error(`TypeSafe HTTP ${response.status}`);
-  return responseSchema.parse(await response.json());
+  return response.json();
 }

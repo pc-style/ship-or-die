@@ -17,6 +17,11 @@ const item = (id: number, at: number, privateRepo = false) => ({
   fullDatabaseId: String(id),
   merged: true,
   mergedAt: new Date(start + at).toISOString(),
+  createdAt: new Date(start + at - 120000).toISOString(),
+  changedFiles: 2,
+  commits: { totalCount: 1 },
+  reviews: { totalCount: 0 },
+  mergedBy: { databaseId: 101 },
   author: { __typename: "User", databaseId: 101, login: "captain" },
   baseRefName: "main",
   additions: 47,
@@ -38,6 +43,7 @@ async function setup() {
   vi.stubEnv("APP_ORIGIN", "https://example.com");
   vi.stubEnv("GITHUB_CLIENT_ID", "client");
   vi.stubEnv("GITHUB_CLIENT_SECRET", "secret");
+  vi.stubEnv("TYPESAFE_API_KEY", "judge-key");
   const db = convexTest(schema, modules);
   const sync = tracker(db as unknown as ConvexHttpClient, serverKey);
   const { url, verifier } = authorization();
@@ -57,7 +63,19 @@ async function setup() {
   const hidden = [item(998877, 3000, true)];
   let viewer = 101;
   const renewed = vi.fn();
+  const judge = vi.fn((_input: unknown) =>
+    Response.json({
+      model: "jev-1.14.0",
+      answers: { fake: { type: "noul", noul: 0.02 } },
+    }),
+  );
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    if (url === "https://api.typesafe.ai/v1/systemone") {
+      expect((init.headers as Record<string, string>).Authorization).toBe(
+        "Bearer judge-key",
+      );
+      return judge(JSON.parse(String(init.body)));
+    }
     if (url.endsWith("/access_token")) {
       const body = JSON.parse(String(init.body));
       if (body.refresh_token) {
@@ -134,6 +152,7 @@ async function setup() {
     requests,
     nodes,
     hidden,
+    judge,
     renewed,
     changeViewer: () => {
       viewer = 202;
@@ -254,6 +273,70 @@ it("refreshes, pages, filters, and credits each qualifying merge once across aut
   await expect(
     db.mutation(api.runs.record, { ...manual, code: b.code }),
   ).rejects.toThrow(/already/);
+});
+
+it("counts private island days outside runs without publishing or repeatedly judging them", async () => {
+  const { db, sync, judge, requests } = await setup();
+  await db.mutation(api.runs.settings, { ...owner, action: "enable" });
+  vi.setSystemTime(start + 600000);
+  expect((await sync()).successful).toBe(1);
+  await sync(host.id);
+  expect(requests.every((r) => r.variables.q.includes("is:private"))).toBe(
+    true,
+  );
+  expect(judge).toHaveBeenCalledTimes(1);
+  expect(judge.mock.calls[0][0]).toMatchObject({
+    state: {
+      files: 2,
+      minutesOpen: 2,
+      commits: 1,
+      reviews: 0,
+      selfMerged: true,
+      additions: 47,
+      deletions: 3,
+    },
+  });
+  expect(JSON.stringify(judge.mock.calls)).not.toMatch(
+    /captain|secret|998877|445566|2026-|ghu_|fingerprint/,
+  );
+  expect((await db.query(api.runs.account, owner)).privateDays).toEqual({
+    "2026-12-15": 1,
+  });
+  expect(await db.query(api.runs.profile, owner)).not.toHaveProperty(
+    "privateDays",
+  );
+  await db.mutation(api.runs.settings, { ...owner, action: "disable" });
+  expect((await sync(host.id)).active).toBe(0);
+});
+
+it("excludes fake merges from both races and activity, retries outages and applies race minimums separately", async () => {
+  const { db, sync, run, hidden, nodes, judge } = await setup();
+  nodes.length = 0;
+  const race = await run(),
+    survival = await run("survival");
+  await db.mutation(api.runs.settings, { ...owner, action: "enable" });
+  vi.setSystemTime(start + 6000);
+  judge.mockReturnValueOnce(new Response(null, { status: 503 }));
+  expect((await sync()).successful).toBe(0);
+  expect((await db.query(api.runs.account, owner)).privateDays).toEqual({});
+  expect((await db.query(api.runs.get, race))?.events).toHaveLength(0);
+  judge.mockReturnValueOnce(
+    Response.json({
+      model: "jev-1.14.0",
+      answers: { fake: { type: "noul", noul: 0.9 } },
+    }),
+  );
+  await sync();
+  expect((await db.query(api.runs.account, owner)).privateDays).toEqual({});
+  hidden.push({ ...item(42, 4000, true), additions: 1 }, item(43, 5000, true));
+  await sync();
+  await sync();
+  expect(judge).toHaveBeenCalledTimes(4);
+  expect((await db.query(api.runs.account, owner)).privateDays).toEqual({
+    "2026-12-15": 2,
+  });
+  for (const args of [race, survival])
+    expect((await db.query(api.runs.get, args))?.events).toHaveLength(1);
 });
 
 it("still awards private credit when public search fails", async () => {

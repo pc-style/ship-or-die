@@ -8,6 +8,7 @@ import type { Profile } from "./profileApi";
 import type { ShippingStats } from "./rewards";
 import type { Appearance } from "./seascape";
 import type { ActivityFound } from "./publicActivity";
+import { personalActivity } from "./calendarStats";
 import { IslandDownloads } from "./IslandDownloads";
 import { Notifications } from "./Notifications";
 import "./profile.css";
@@ -22,7 +23,7 @@ function WeeklyRecap({ activity }: { activity: ActivityFound }) {
   return (
     <>
       <h2>Last 7 days</h2>
-      <div className="week" aria-label="Public events by UTC day">
+      <div className="week" aria-label="Events by UTC day">
         {week.map((day) => (
           <div
             key={day.date}
@@ -60,12 +61,14 @@ export function PublicIsland({
   viewer,
   stats,
   personal,
+  privateDays,
   loginFailed,
 }: {
   login: string;
   viewer: Player | null;
   stats: ShippingStats;
   personal: boolean;
+  privateDays?: Record<string, number>;
   loginFailed: boolean;
 }) {
   const [data, setData] = useState<Profile>();
@@ -132,7 +135,13 @@ export function PublicIsland({
     }
   }
   const a = data?.activity;
-  const found = a?.status === "active" || a?.status === "inactive" ? a : null;
+  const shared = a?.status === "active" || a?.status === "inactive" ? a : null;
+  const found =
+    shared && personal && viewer?.id === shared.user.id && privateDays
+      ? personalActivity(shared, privateDays)
+      : shared;
+  const privateCount =
+    found && shared ? found.totals.merged - shared.totals.merged : 0;
   const expected = new URLSearchParams(location.search).get("player");
   const mismatch =
     found &&
@@ -272,11 +281,15 @@ export function PublicIsland({
               {personal ? "Your island" : "Public preview"} · Last 90 days on
               GitHub
             </p>
-            {found.status === "inactive" && !found.partial && (
+            {privateCount > 0 && (
               <p>
-                No public activity in the last 90 days. Private work is never
-                shown or inferred.
+                {privateCount} private {privateCount === 1 ? "merge" : "merges"}{" "}
+                included here. Your public profile and rank use public activity
+                only.
               </p>
+            )}
+            {found.status === "inactive" && !found.partial && (
+              <p>No {personal ? "" : "public "}activity in the last 90 days.</p>
             )}
             {data?.pending && (
               <p aria-live="polite">Updating 90 days of activity…</p>
@@ -306,7 +319,7 @@ export function PublicIsland({
             </div>
             <div className="tools island-share">
               <Copy label="Copy profile link" text={profile} />
-              <IslandDownloads activity={found} appearance={appearance} />
+              <IslandDownloads activity={shared!} appearance={appearance} />
             </div>
             {next && !data?.pending && (
               <div className="milestone">
@@ -336,7 +349,7 @@ export function PublicIsland({
                 ? `${found.streak.current}-day streak`
                 : "No active streak"}
             </h2>
-            <div className="calendar" aria-label="Public activity by UTC day">
+            <div className="calendar" aria-label="Activity by UTC day">
               {found.calendar.map((day, i) => (
                 <span
                   key={day.date}
@@ -377,14 +390,14 @@ export function PublicIsland({
                 ))}
               <p>
                 Activity keeps an island alive through the next UTC day. Commit
-                dates come from Git. Rank counts days you opened an issue or PR
-                or had a PR merged. It compares linked accounts with complete
-                issue and PR checks in the last 24 hours. Looking someone up
-                never enrolls them.
+                dates come from Git. Public rank counts days you opened an issue
+                or PR or had a PR merged. It compares linked accounts with
+                complete issue and PR checks in the last 24 hours. Looking
+                someone up never enrolls them.
               </p>
               <p>{found.scope.rule}</p>
             </details>
-            <h2>Recent ships</h2>
+            <h2>Recent public ships</h2>
             <ul>
               {found.ships.map((ship) => (
                 <li key={ship.url}>

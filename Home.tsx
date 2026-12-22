@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, ArrowUpRight } from "lucide-react";
 import { request } from "./project";
 import { landscape } from "./landscape";
 import { measure } from "./measure";
@@ -41,6 +41,18 @@ export function Home() {
           src={`/island-${stage}.png`}
           alt={`Island preview: ${labels[stage]}`}
         />
+        <a
+          className="roadmap"
+          href="https://roadmap.gdlev.dev/"
+          target="_blank"
+          rel="noopener"
+          aria-label="RoadMap: turn your goals into a pixel map"
+        >
+          <img src="/roadmap.svg" alt="" />
+          <span>
+            RoadMap <ArrowUpRight size={13} />
+          </span>
+        </a>
         <section>
           <h1>Find your island</h1>
           <p>
