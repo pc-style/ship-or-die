@@ -446,6 +446,9 @@ it("counts direct private commits on the island only, once, after opting in", as
   await sync();
   expect(await days()).toEqual({ "2026-12-15": 5 });
   expect((await db.query(api.runs.account, owner)).failed).toBe(false);
+  // It also moves behind accounts that were already due.
+  const [late] = await db.run((ctx) => ctx.db.query("links").collect());
+  expect(late.nextPrivateCheck).toBeGreaterThanOrEqual(start + 2631000);
   await sync();
   expect(await days()).toEqual({ "2026-12-15": 6 });
   await db.mutation(api.runs.settings, { ...owner, action: "disconnect" });

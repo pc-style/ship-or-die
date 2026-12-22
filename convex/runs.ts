@@ -680,6 +680,7 @@ export const claimScan = mutation({
     autoLink: v.id("links"),
     since: v.number(),
     manual: v.boolean(),
+    late: v.boolean(),
   },
   handler: async (ctx, args) => {
     authorize(args.serverKey);
@@ -692,7 +693,9 @@ export const claimScan = mutation({
       (!args.manual && (item.nextPrivateCheck ?? 0) > now)
     )
       return false;
-    await ctx.db.patch(item._id, { nextPrivateCheck: now + 600000 });
+    await ctx.db.patch(item._id, {
+      nextPrivateCheck: args.late ? now : now + 600000,
+    });
     return true;
   },
 });

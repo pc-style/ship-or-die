@@ -652,16 +652,17 @@ export function tracker(db: ConvexHttpClient, serverKey: string) {
           // No account means another host is refreshing the grant.
           if (!job.knownCommits || !account) return;
           scans.push(async () => {
-            // Unclaimed work stays due, so the next poll picks it up.
-            if (Date.now() >= scanUntil) return;
+            // Late work stays due but moves behind the others, so busy polls can't starve them.
+            const late = Date.now() >= scanUntil;
             const claimed = await db.mutation(api.runs.claimScan, {
               serverKey,
               user: job.user,
               autoLink: job._id,
               since: job.privateSince!,
-              manual: user !== undefined,
+              manual: user !== undefined && !late,
+              late,
             });
-            if (!claimed || !account.access) return;
+            if (!claimed || late || !account.access) return;
             try {
               await syncCommits(db, serverKey, job, account.access, scanUntil);
             } catch {
