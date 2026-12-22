@@ -1,0 +1,49 @@
+.panorama.trouble {
+  .ways {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 10px;
+    padding: 0 20px;
+  }
+  .ways > * {
+    display: flex;
+    align-items: center;
+    height: 46px;
+    padding: 0 20px;
+    border-radius: 10px;
+    font-size: 15px;
+    font-weight: 640;
+    color: #fff;
+    background: #ffffff24;
+    cursor: pointer;
+    transition:
+      scale 0.15s,
+      background 0.15s;
+  }
+  .ways > :hover {
+    opacity: 1;
+    text-decoration: none;
+    background: #ffffff3d;
+  }
+  .ways > .main {
+    color: #122c39;
+    background: #fff;
+  }
+  .ways > .main:hover {
+    background: #ffe9c9;
+  }
+  :focus-visible {
+    outline: 3px solid #ffcf91;
+    outline-offset: 3px;
+  }
+  h1 {
+    padding: 0 16px;
+    font-size: min(clamp(36px, 6svh, 68px), 10.5vw);
+    text-wrap: balance;
+  }
+  h1,
+  p {
+    overflow-wrap: anywhere;
+  }
+}

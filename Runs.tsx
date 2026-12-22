@@ -25,6 +25,7 @@ import { PublicIsland } from "./PublicIsland";
 import { Notifications } from "./Notifications";
 import { measure } from "./measure";
 import { ReportAbuse } from "./Ocean";
+import { NotFound, Trouble } from "./Trouble";
 import { Copy } from "./CopyButton";
 import { rewards, progress as lifetime } from "./rewards";
 import { period, settlement, standings, type Player } from "./standings";
@@ -1342,6 +1343,22 @@ function Live() {
       clearInterval(timer);
     };
   }, [revision]);
+  if (data && !data.run)
+    return (
+      <NotFound
+        title="Run not found"
+        text="This invite is invalid or no longer available."
+      >
+        <a href="/runs">My runs</a>
+      </NotFound>
+    );
+  if (!data && offline)
+    return (
+      <Trouble
+        text="Could not load this run. Try again in a moment."
+        retry={() => reload((x) => x + 1)}
+      />
+    );
   return (
     <>
       {offline && <div role="status">Reconnecting…</div>}
@@ -1358,10 +1375,7 @@ function Live() {
         />
       ) : (
         <main className="loading">
-          {data
-            ? "This invite is invalid or no longer available."
-            : "Loading islands…"}{" "}
-          <a href="/runs">My runs</a>
+          Loading islands… <a href="/runs">My runs</a>
         </main>
       )}
     </>

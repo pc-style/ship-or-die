@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { CircleCheck, Plus, Share, ArrowUpRight } from "lucide-react";
 import { copy } from "./copy";
@@ -11,6 +11,7 @@ import { measure } from "./measure";
 import { Startups } from "./Startups";
 import { Home } from "./Home";
 import { Ocean } from "./Ocean";
+import { Crash, NotFound, Trouble } from "./Trouble";
 
 function countdown(ms: number) {
   const seconds = Math.ceil(ms / 1000);
@@ -58,20 +59,17 @@ function Page({ slug }: { slug: string }) {
       );
     });
   }
-  if (!p || !state)
+  if ((!p || !state) && error === "Project not found.")
     return (
-      <main className="loading">
-        {error || "Loading island…"}
-        {error && (
-          <>
-            {error !== "Project not found." && (
-              <button onClick={refresh}>Try again</button>
-            )}
-            <a href="/solo">New project</a>
-          </>
-        )}
-      </main>
+      <NotFound
+        title="Project not found"
+        text="No project lives at this link. Check it or start your own."
+      >
+        <a href="/solo">New project</a>
+      </NotFound>
     );
+  if ((!p || !state) && error) return <Trouble text={error} retry={refresh} />;
+  if (!p || !state) return <main className="loading">Loading island…</main>;
   const cadence = p.days === 1 ? "daily" : `every ${p.days} days`;
   return (
     <>
@@ -346,26 +344,19 @@ function Solo() {
 window.addEventListener("error", () => measure("client_error"));
 window.addEventListener("unhandledrejection", () => measure("client_error"));
 const root = createRoot(document.getElementById("root")!);
+const show = (page: ReactNode) => root.render(<Crash>{page}</Crash>);
 const slug = /^\/p\/([a-z0-9-]+)\/?$/.exec(location.pathname)?.[1];
 const login = /^\/@([^/]+)\/?$/.exec(location.pathname)?.[1];
-if (slug) root.render(<Page slug={slug} />);
-else if (login) root.render(<MyIsland preview={login} />);
-else if (location.pathname === "/") root.render(<Home />);
+if (slug) show(<Page slug={slug} />);
+else if (login) show(<MyIsland preview={login} />);
+else if (location.pathname === "/") show(<Home />);
 else if (/^\/(privacy|support|terms|leaderboard)\/?$/.test(location.pathname))
-  root.render(<Guide page={location.pathname.split("/")[1]} />);
+  show(<Guide page={location.pathname.split("/")[1]} />);
 else if (/^\/ocean\/?$/.test(location.pathname))
-  root.render(<Ocean failed={loginResult === "failed"} />);
+  show(<Ocean failed={loginResult === "failed"} />);
 else if (/^\/startups(?:\/[^/]+)?\/?$/.test(location.pathname))
-  root.render(<Startups id={location.pathname.split("/")[2]} />);
-else if (
-  location.pathname.startsWith("/runs") ||
-  location.pathname.startsWith("/island")
-)
-  root.render(<Runs />);
-else if (/^\/solo\/?$/.test(location.pathname)) root.render(<Solo />);
-else
-  root.render(
-    <main className="loading">
-      Page unavailable. <a href="/">Home</a>
-    </main>,
-  );
+  show(<Startups id={location.pathname.split("/")[2]} />);
+else if (/^\/(runs(?:\/[^/]+)?|island)\/?$/.test(location.pathname))
+  show(<Runs />);
+else if (/^\/solo\/?$/.test(location.pathname)) show(<Solo />);
+else show(<NotFound />);

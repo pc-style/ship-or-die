@@ -21,6 +21,7 @@
     {
       "src": "^/(?:solo|island|startups(?:/[^/]+)?|ocean|privacy|terms|support|leaderboard)$",
       "dest": "/index.html"
-    }
+    },
+    { "src": "^/.*$", "status": 404, "dest": "/index.html" }
   ]
 }

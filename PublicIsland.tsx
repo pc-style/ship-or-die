@@ -14,6 +14,7 @@ import { Notifications } from "./Notifications";
 import "./profile.css";
 import { World } from "./World";
 import { FriendTools } from "./Ocean";
+import { NotFound, Trouble } from "./Trouble";
 
 function WeeklyRecap({ activity }: { activity: ActivityFound }) {
   const week = activity.calendar.slice(-7);
@@ -165,6 +166,24 @@ export function PublicIsland({
     .sort((a, b) => b.progress / b.target - a.progress / a.target)[0];
   const profile = `${location.origin}/@${found?.user.login}`;
   const badge = `${location.origin}/api/profiles/${found?.user.login}/badge.svg`;
+  // Your own page keeps its settings below, so it reports problems inline.
+  if (!personal && a?.status === "missing")
+    return (
+      <NotFound
+        title={
+          a.reason === "not_a_person"
+            ? "Not a personal account"
+            : `No GitHub user @${login}`
+        }
+        text={
+          a.reason === "not_a_person"
+            ? "Only personal GitHub accounts have islands."
+            : "Check the spelling, or look up someone else from the home page."
+        }
+      />
+    );
+  if (!personal && !data && error)
+    return <Trouble text={error} retry={() => retry((n) => n + 1)} />;
   return (
     <div className="contest personal profile">
       <div className="horizon">
